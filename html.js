@@ -37,7 +37,7 @@ function nav(active) {
 }
 
 function csrf(identity) {
-  return `<input type="hidden" name="csrf" value="${escapeHtml(identity.csrf)}">`;
+  return `<input type="hidden" name="csrf" value="${escapeHtml(identity.csrfToken)}">`;
 }
 
 function contentCard(item, identity, compact = false) {

@@ -2,9 +2,11 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.5.0` adds the first real shared-life records: diary entries, board
+Version `0.5.1` adds the first real shared-life records: diary entries, board
 messages, the live timeline, ownership enforcement, soft deletion, and
-recovery. Comments, calendar, and piggy-bank operations are not exposed yet.
+recovery. It also stores CSRF verification server-side so publishing works
+reliably with a single secure session cookie. Comments, calendar, and
+piggy-bank operations are not exposed yet.
 
 ## Human Web Entrance
 

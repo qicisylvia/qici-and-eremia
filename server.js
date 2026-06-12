@@ -37,6 +37,7 @@ import { verifyPassword } from "./password.js";
 import { bearerToken, secureEqual } from "./security.js";
 import {
   createWebSession,
+  csrfFormToken,
   deleteWebSession,
   expiredSessionCookie,
   sessionCookie,
@@ -205,6 +206,7 @@ export function createServer(config) {
 
     if (req.method === "GET" && url.pathname === "/") {
       const identity = webIdentity(db, req);
+      if (identity) identity.csrfToken = csrfFormToken(req);
       return identity
         ? sendHtml(res, 200, homePage(homeSnapshot(db), identity))
         : redirect(res, "/login");
@@ -213,6 +215,7 @@ export function createServer(config) {
     if (req.method === "GET" && ["/diaries", "/messages"].includes(url.pathname)) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
       const kind = url.pathname === "/diaries" ? "diary" : "message";
       return sendHtml(res, 200, contentListPage(kind, listContent(db, { kind }), identity));
     }
@@ -220,6 +223,7 @@ export function createServer(config) {
     if (req.method === "GET" && url.pathname === "/content/new") {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
       const kind = url.searchParams.get("kind");
       if (!["diary", "message"].includes(kind)) return sendJson(res, 400, { error: "Invalid kind" });
       return sendHtml(res, 200, contentFormPage(kind, listPresetTags(db), identity));
@@ -228,6 +232,7 @@ export function createServer(config) {
     if (req.method === "GET" && url.pathname === "/trash") {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
       return sendHtml(res, 200, trashPage(listContent(db, { deletedOnly: true }), identity));
     }
 
@@ -235,6 +240,7 @@ export function createServer(config) {
     if (req.method === "GET" && contentDetailMatch) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
       const item = getContent(db, contentDetailMatch[1]);
       return item
         ? sendHtml(res, 200, contentDetailPage(item, identity))
@@ -245,6 +251,7 @@ export function createServer(config) {
     if (req.method === "GET" && contentEditMatch) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
       const item = getContent(db, contentEditMatch[1], true);
       if (!item) return sendJson(res, 404, { error: "Not found" });
       if (item.author.id !== identity.memberId) return sendJson(res, 403, { error: "Forbidden" });
@@ -255,7 +262,7 @@ export function createServer(config) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
       const form = await readForm(req);
-      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
       const kind = form.get("kind");
       try {
         createContent(db, identity.memberId, {
@@ -277,7 +284,7 @@ export function createServer(config) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
       const form = await readForm(req);
-      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
       const item = getContent(db, contentEditMatch[1], true);
       if (!item) return sendJson(res, 404, { error: "Not found" });
       try {
@@ -301,7 +308,7 @@ export function createServer(config) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
       const form = await readForm(req);
-      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
       try {
         const item = deleteContent(db, identity.memberId, contentDeleteMatch[1]);
         return redirect(res, item.kind === "diary" ? "/diaries" : "/messages");
@@ -315,7 +322,7 @@ export function createServer(config) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
       const form = await readForm(req);
-      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
       try {
         restoreContent(db, identity.memberId, contentRestoreMatch[1]);
         return redirect(res, "/trash");
