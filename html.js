@@ -4,6 +4,61 @@ export function escapeHtml(value) {
   })[char]);
 }
 
+function formatDate(value) {
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZone: "Asia/Shanghai",
+  }).format(new Date(value));
+}
+
+function formatLocalInput(value = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    timeZone: "Asia/Shanghai",
+  }).formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+function nav(active) {
+  const items = [
+    ["/", "时间线", "timeline"],
+    ["/diaries", "共同日记", "diary"],
+    ["/messages", "留言板", "message"],
+    ["#", "日历", "calendar"],
+    ["#", "存钱罐", "piggy"],
+    ["/trash", "恢复站", "trash"],
+  ];
+  return `<nav>${items.map(([href, label, key]) =>
+    href === "#"
+      ? `<span>${label}</span>`
+      : `<a class="${active === key ? "active" : ""}" href="${href}">${label}</a>`
+  ).join("")}</nav>`;
+}
+
+function csrf(identity) {
+  return `<input type="hidden" name="csrf" value="${escapeHtml(identity.csrf)}">`;
+}
+
+function contentCard(item, identity, compact = false) {
+  const kindLabel = item.kind === "diary" ? "共同日记" : "留言";
+  const title = item.kind === "diary"
+    ? `<h3><a href="/content/${item.id}">${escapeHtml(item.title)}</a></h3>`
+    : "";
+  const tags = item.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("");
+  const actions = item.author.id === identity.memberId
+    ? `<div class="actions"><a href="/content/${item.id}/edit">编辑</a>
+       <form method="post" action="/content/${item.id}/delete">${csrf(identity)}<button type="submit">收进恢复站</button></form></div>`
+    : "";
+  return `<article class="content-card ${compact ? "compact" : ""}">
+    <div class="meta"><span class="dot" style="background:${escapeHtml(item.author.color)}"></span>
+      <strong>${escapeHtml(item.author.nickname)}</strong><span>${kindLabel}</span><time>${escapeHtml(formatDate(item.occurredAt))}</time>
+      ${item.isPinned ? "<span>置顶</span>" : ""}${item.mood ? `<span>${escapeHtml(item.mood)}</span>` : ""}</div>
+    ${title}<div class="body">${escapeHtml(item.body)}</div>
+    ${tags ? `<div class="tags">${tags}</div>` : ""}${actions}
+  </article>`;
+}
+
 const BASE_STYLE = `
 :root{--paper:#fbf7f2;--ink:#3c3431;--muted:#827570;--line:#e8ddd5;--human:#c9b7e8;--eremia:#c9a98b}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:ui-rounded,"Microsoft YaHei",system-ui,sans-serif}
@@ -43,23 +98,87 @@ export function homePage(snapshot, identity) {
   const tags = snapshot.tags.map((tag) =>
     `<span class="tag" style="--tag:${escapeHtml(tag.color)}">${escapeHtml(tag.name)}</span>`
   ).join("");
-  const total = Object.values(snapshot.counts).reduce((sum, value) => sum + Number(value), 0);
+  const total = snapshot.timeline.length;
+  const timeline = snapshot.timeline.length
+    ? snapshot.timeline.map((item) => contentCard(item, identity, true)).join("")
+    : `<div class="empty"><p>屋里已经亮灯了。</p><p class="soft">下一步，我们会从这里写下第一篇共同日记和第一条留言。</p></div>`;
   return page("栖瓷和 Eremia 的小窝", `<div class="shell">
     <header><div><p class="eyebrow">栖瓷和 Eremia 的小窝</p><h1>晚上好，${escapeHtml(identity.nickname)}。</h1></div>
     <form method="post" action="/logout"><button class="quiet" type="submit">出门</button></form></header>
-    <nav><a class="active" href="/">时间线</a><span>共同日记</span><span>留言板</span><span>日历</span><span>存钱罐</span></nav>
+    ${nav("timeline")}
     <main class="grid">
       <section class="timeline panel"><div class="section-title"><div><p class="eyebrow">共同生活时间线</p><h2>最近发生的事</h2></div><span class="soft">${total} 条记录</span></div>
-      <div class="empty"><p>屋里已经亮灯了。</p><p class="soft">下一步，我们会从这里写下第一篇共同日记和第一条留言。</p></div></section>
+      <div class="timeline-list">${timeline}</div></section>
       <aside><section class="panel side"><p class="eyebrow">住户</p>${residentCards}</section>
       <section class="panel side"><p class="eyebrow">标签</p><div class="tags">${tags}</div></section></aside>
     </main>
   </div>`, `
 header{display:flex;justify-content:space-between;align-items:center;padding:26px 4px 20px}.eyebrow{margin:0;color:var(--muted);font-size:12px;letter-spacing:.12em;text-transform:uppercase}h1{font-size:30px;margin:8px 0 0;font-weight:650}h2{margin:7px 0 0;font-size:20px}.quiet{border:1px solid var(--line);background:transparent;padding:8px 14px;border-radius:999px;color:var(--muted);cursor:pointer}
 nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;color:#a0928c;font-size:14px;overflow:auto;white-space:nowrap}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}
-.grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;margin-top:22px}.timeline{min-height:500px;padding:26px}.section-title{display:flex;justify-content:space-between;align-items:start}.empty{min-height:350px;display:grid;place-content:center;text-align:center}.empty p{margin:5px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;margin-top:22px}.timeline{min-height:500px;padding:26px}.section-title{display:flex;justify-content:space-between;align-items:start}.empty{min-height:350px;display:grid;place-content:center;text-align:center}.empty p{margin:5px}.timeline-list{display:grid;gap:12px;margin-top:22px}
 aside{display:grid;gap:18px;align-content:start}.side{padding:20px}.resident{display:flex;gap:11px;align-items:center;margin-top:17px}.resident small{display:block;color:var(--muted);margin-top:3px}.dot{width:15px;height:15px;border-radius:50%;box-shadow:0 0 0 5px color-mix(in srgb,currentColor 10%,transparent)}.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}.tag{padding:6px 9px;border-radius:999px;background:color-mix(in srgb,var(--tag) 45%,white);font-size:12px}
+.content-card{border:1px solid var(--line);border-radius:16px;padding:18px;background:#fff}.content-card h3{margin:14px 0 8px}.content-card h3 a{color:var(--ink);text-decoration:none}.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--muted);font-size:12px}.meta .dot{width:8px;height:8px}.body{white-space:pre-wrap;line-height:1.75;margin-top:10px}.content-card .tag{background:#f2ebe5}.actions{display:flex;gap:12px;align-items:center;margin-top:14px;font-size:12px}.actions form{margin:0}.actions a,.actions button{color:var(--muted);background:none;border:0;padding:0;text-decoration:none;cursor:pointer}
 @media(max-width:760px){.shell{padding:14px}.grid{grid-template-columns:1fr}.timeline{min-height:390px}aside{grid-template-columns:1fr 1fr}h1{font-size:24px}}@media(max-width:480px){aside{grid-template-columns:1fr}}
+`);
+}
+
+export function contentListPage(kind, items, identity) {
+  const isDiary = kind === "diary";
+  const title = isDiary ? "共同日记" : "留言板";
+  const subtitle = isDiary ? "认真写下值得回看的日子。" : "轻一点，也可以只是说一句话。";
+  const cards = items.length
+    ? items.map((item) => contentCard(item, identity)).join("")
+    : `<div class="empty panel"><p>这里还安安静静的。</p><p class="soft">${isDiary ? "写下第一篇共同日记吧。" : "留下一句想让对方看见的话吧。"}</p></div>`;
+  return page(title, `<div class="shell"><header><div><p class="eyebrow">栖瓷和 Eremia 的小窝</p><h1>${title}</h1><p class="soft">${subtitle}</p></div>
+  <a class="primary" href="/content/new?kind=${kind}">${isDiary ? "写日记" : "留句话"}</a></header>${nav(kind)}
+  <main class="content-list">${cards}</main></div>`, `
+header{display:flex;justify-content:space-between;align-items:center;padding:26px 4px 20px}.eyebrow{margin:0;color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0 4px}
+nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;color:#a0928c}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}.primary{background:#8d7568;color:#fff;padding:10px 15px;border-radius:999px;text-decoration:none}.content-list{max-width:760px;display:grid;gap:14px;margin:24px auto}.empty{padding:80px 20px;text-align:center}
+.content-card{border:1px solid var(--line);border-radius:18px;padding:22px;background:#fffdfa}.content-card h3{margin:15px 0 8px}.content-card h3 a{color:var(--ink);text-decoration:none}.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--muted);font-size:12px}.meta .dot{width:8px;height:8px}.body{white-space:pre-wrap;line-height:1.8;margin-top:12px}.tags{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}.tag{padding:5px 9px;border-radius:999px;background:#f1eae4;font-size:12px}.actions{display:flex;gap:12px;margin-top:16px;font-size:12px}.actions form{margin:0}.actions a,.actions button{color:var(--muted);border:0;background:none;padding:0;text-decoration:none;cursor:pointer}
+`);
+}
+
+export function contentFormPage(kind, tags, identity, item = null, error = null) {
+  const editing = !!item;
+  const isDiary = kind === "diary";
+  const selected = new Set(item?.tags || []);
+  const tagInputs = tags.map((tag) => `<label class="tag-choice"><input type="checkbox" name="tags" value="${escapeHtml(tag.name)}" ${selected.has(tag.name) ? "checked" : ""}>${escapeHtml(tag.name)}</label>`).join("");
+  const occurred = formatLocalInput(item?.occurredAt || new Date());
+  return page(editing ? "编辑内容" : (isDiary ? "写共同日记" : "留句话"), `<div class="shell form-shell"><a class="back" href="${isDiary ? "/diaries" : "/messages"}">← 回去</a>
+  <main class="panel editor"><p class="eyebrow">${isDiary ? "共同日记" : "留言板"}</p><h1>${editing ? "再整理一下" : (isDiary ? "写下今天" : "留一句话")}</h1>
+  ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
+  <form method="post" action="${editing ? `/content/${item.id}/edit` : "/content"}">${csrf(identity)}<input type="hidden" name="kind" value="${kind}">
+  ${isDiary ? `<label>标题<input name="title" maxlength="200" required value="${escapeHtml(item?.title || "")}"></label>` : `<label>心情（可不填）<input name="mood" maxlength="80" value="${escapeHtml(item?.mood || "")}"></label>`}
+  <label>正文<textarea name="body" maxlength="50000" required>${escapeHtml(item?.body || "")}</textarea></label>
+  <label>发生时间<input name="occurredAt" type="datetime-local" required value="${occurred}"></label>
+  ${!isDiary ? `<label class="pin"><input name="isPinned" type="checkbox" value="1" ${item?.isPinned ? "checked" : ""}>置顶这条留言</label>` : ""}
+  <fieldset><legend>标签</legend><div class="tag-grid">${tagInputs}</div></fieldset>
+  <button class="submit" type="submit">${editing ? "保存修改" : (isDiary ? "写进日记" : "贴到留言板")}</button></form></main></div>`, `
+.form-shell{max-width:800px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}.editor{padding:30px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}.editor h1{margin:8px 0 24px}.editor label{display:block;margin-top:18px}.editor input[type=text],.editor input:not([type]),.editor input[type=datetime-local],textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}textarea{min-height:230px;resize:vertical;line-height:1.7}.pin input{margin-right:8px}fieldset{border:0;padding:0;margin:22px 0}legend{margin-bottom:10px}.tag-grid{display:flex;gap:8px;flex-wrap:wrap}.tag-choice{margin:0!important;padding:7px 10px;border:1px solid var(--line);border-radius:999px}.tag-choice input{margin-right:6px}.submit{padding:12px 18px;border:0;border-radius:10px;background:#8d7568;color:#fff;font-weight:700}.error{color:#a04747}
+`);
+}
+
+export function contentDetailPage(item, identity) {
+  const back = item.kind === "diary" ? "/diaries" : "/messages";
+  return page(item.title || "留言", `<div class="shell detail-shell"><a class="back" href="${back}">← 回去</a>
+  <main class="panel detail"><div class="meta"><span class="dot" style="background:${escapeHtml(item.author.color)}"></span>
+  <strong>${escapeHtml(item.author.nickname)}</strong><time>${escapeHtml(formatDate(item.occurredAt))}</time></div>
+  ${item.title ? `<h1>${escapeHtml(item.title)}</h1>` : ""}<div class="body">${escapeHtml(item.body)}</div>
+  <div class="tags">${item.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}</div>
+  ${item.author.id === identity.memberId ? `<div class="actions"><a href="/content/${item.id}/edit">编辑</a>
+  <form method="post" action="/content/${item.id}/delete">${csrf(identity)}<button type="submit">收进恢复站</button></form></div>` : ""}
+  </main></div>`, `
+.detail-shell{max-width:820px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}.detail{padding:34px}.detail h1{margin:22px 0}.meta{display:flex;gap:9px;align-items:center;color:var(--muted);font-size:13px}.meta .dot{width:9px;height:9px;border-radius:50%}.body{white-space:pre-wrap;line-height:1.9;font-size:16px}.tags{display:flex;gap:7px;flex-wrap:wrap;margin-top:24px}.tag{padding:5px 9px;border-radius:999px;background:#f1eae4;font-size:12px}.actions{display:flex;gap:14px;margin-top:26px}.actions form{margin:0}.actions a,.actions button{border:0;background:none;color:var(--muted);padding:0;text-decoration:none;cursor:pointer}
+`);
+}
+
+export function trashPage(items, identity) {
+  const cards = items.length ? items.map((item) => `<article class="trash-item panel">
+    <div><strong>${escapeHtml(item.title || item.body.slice(0, 40))}</strong><p class="soft">${escapeHtml(item.author.nickname)} · ${item.kind === "diary" ? "日记" : "留言"}</p></div>
+    ${item.author.id === identity.memberId ? `<form method="post" action="/content/${item.id}/restore">${csrf(identity)}<button type="submit">放回原处</button></form>` : ""}
+  </article>`).join("") : `<div class="empty panel">恢复站里空空的。</div>`;
+  return page("恢复站", `<div class="shell"><header><div><p class="eyebrow">可恢复的软删除</p><h1>恢复站</h1></div></header>${nav("trash")}<main class="trash-list">${cards}</main></div>`, `
+header{padding:26px 4px 20px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0}nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;color:#a0928c;overflow:auto}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}.trash-list{max-width:760px;margin:24px auto;display:grid;gap:12px}.trash-item{padding:18px;display:flex;justify-content:space-between;align-items:center}.trash-item p{margin:5px 0 0}.trash-item button{border:1px solid var(--line);background:white;padding:8px 12px;border-radius:999px;cursor:pointer}.empty{padding:70px;text-align:center}
 `);
 }
 

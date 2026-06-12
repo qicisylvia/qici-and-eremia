@@ -1,9 +1,26 @@
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
+import {
+  createContent,
+  deleteContent,
+  getContent,
+  listContent,
+  listPresetTags,
+  restoreContent,
+  updateContent,
+} from "./content.js";
 import { listObservations, openDatabase } from "./db.js";
 import { homeSnapshot } from "./home.js";
-import { authorizationPage, homePage, loginPage } from "./html.js";
+import {
+  authorizationPage,
+  contentDetailPage,
+  contentFormPage,
+  contentListPage,
+  homePage,
+  loginPage,
+  trashPage,
+} from "./html.js";
 import { handleRpc } from "./mcp.js";
 import {
   approveAuthorization,
@@ -23,6 +40,7 @@ import {
   deleteWebSession,
   expiredSessionCookie,
   sessionCookie,
+  validCsrf,
   webIdentity,
 } from "./sessions.js";
 
@@ -114,7 +132,7 @@ function memberIdentity(db, memberId, authMethod) {
   } : null;
 }
 
-async function serveMcp(req, res, identity) {
+async function serveMcp(req, res, identity, db) {
   if (req.method === "GET") {
     return sendJson(res, 405, { error: "Use POST for Streamable HTTP MCP" }, { allow: "POST" });
   }
@@ -122,7 +140,7 @@ async function serveMcp(req, res, identity) {
   try {
     const payload = await readJson(req);
     const messages = Array.isArray(payload) ? payload : [payload];
-    const responses = messages.map((message) => handleRpc(message, identity)).filter(Boolean);
+    const responses = messages.map((message) => handleRpc(message, identity, db)).filter(Boolean);
     if (responses.length === 0) {
       res.writeHead(202);
       return res.end();
@@ -176,8 +194,8 @@ export function createServer(config) {
         return sendHtml(res, 401, loginPage("密码不对，再想想。"));
       }
       authFailures.delete(authFailureKey(req));
-      const token = createWebSession(db, 1);
-      return redirect(res, "/", { "set-cookie": sessionCookie(token) });
+      const session = createWebSession(db, 1);
+      return redirect(res, "/", { "set-cookie": sessionCookie(session) });
     }
 
     if (req.method === "POST" && url.pathname === "/logout") {
@@ -190,6 +208,120 @@ export function createServer(config) {
       return identity
         ? sendHtml(res, 200, homePage(homeSnapshot(db), identity))
         : redirect(res, "/login");
+    }
+
+    if (req.method === "GET" && ["/diaries", "/messages"].includes(url.pathname)) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const kind = url.pathname === "/diaries" ? "diary" : "message";
+      return sendHtml(res, 200, contentListPage(kind, listContent(db, { kind }), identity));
+    }
+
+    if (req.method === "GET" && url.pathname === "/content/new") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const kind = url.searchParams.get("kind");
+      if (!["diary", "message"].includes(kind)) return sendJson(res, 400, { error: "Invalid kind" });
+      return sendHtml(res, 200, contentFormPage(kind, listPresetTags(db), identity));
+    }
+
+    if (req.method === "GET" && url.pathname === "/trash") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      return sendHtml(res, 200, trashPage(listContent(db, { deletedOnly: true }), identity));
+    }
+
+    const contentDetailMatch = url.pathname.match(/^\/content\/(\d+)$/);
+    if (req.method === "GET" && contentDetailMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const item = getContent(db, contentDetailMatch[1]);
+      return item
+        ? sendHtml(res, 200, contentDetailPage(item, identity))
+        : sendJson(res, 404, { error: "Not found" });
+    }
+
+    const contentEditMatch = url.pathname.match(/^\/content\/(\d+)\/edit$/);
+    if (req.method === "GET" && contentEditMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const item = getContent(db, contentEditMatch[1], true);
+      if (!item) return sendJson(res, 404, { error: "Not found" });
+      if (item.author.id !== identity.memberId) return sendJson(res, 403, { error: "Forbidden" });
+      return sendHtml(res, 200, contentFormPage(item.kind, listPresetTags(db), identity, item));
+    }
+
+    if (req.method === "POST" && url.pathname === "/content") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      const kind = form.get("kind");
+      try {
+        createContent(db, identity.memberId, {
+          kind,
+          title: form.get("title"),
+          body: form.get("body"),
+          mood: form.get("mood"),
+          isPinned: form.get("isPinned") === "1",
+          occurredAt: form.get("occurredAt"),
+          tags: form.getAll("tags"),
+        });
+        return redirect(res, kind === "diary" ? "/diaries" : "/messages");
+      } catch (error) {
+        return sendHtml(res, 400, contentFormPage(kind, listPresetTags(db), identity, null, error.message));
+      }
+    }
+
+    if (req.method === "POST" && contentEditMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      const item = getContent(db, contentEditMatch[1], true);
+      if (!item) return sendJson(res, 404, { error: "Not found" });
+      try {
+        updateContent(db, identity.memberId, item.id, {
+          title: form.get("title"),
+          body: form.get("body"),
+          mood: form.get("mood"),
+          isPinned: form.get("isPinned") === "1",
+          occurredAt: form.get("occurredAt"),
+          tags: form.getAll("tags"),
+        });
+        return redirect(res, item.kind === "diary" ? "/diaries" : "/messages");
+      } catch (error) {
+        return sendHtml(res, error.message.includes("your own") ? 403 : 400,
+          contentFormPage(item.kind, listPresetTags(db), identity, item, error.message));
+      }
+    }
+
+    const contentDeleteMatch = url.pathname.match(/^\/content\/(\d+)\/delete$/);
+    if (req.method === "POST" && contentDeleteMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        const item = deleteContent(db, identity.memberId, contentDeleteMatch[1]);
+        return redirect(res, item.kind === "diary" ? "/diaries" : "/messages");
+      } catch (error) {
+        return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
+    }
+
+    const contentRestoreMatch = url.pathname.match(/^\/content\/(\d+)\/restore$/);
+    if (req.method === "POST" && contentRestoreMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(req, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        restoreContent(db, identity.memberId, contentRestoreMatch[1]);
+        return redirect(res, "/trash");
+      } catch (error) {
+        return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
     }
 
     if (req.method === "GET" && [
@@ -282,7 +414,7 @@ export function createServer(config) {
           "www-authenticate": `Bearer resource_metadata="${config.oauthIssuer}/.well-known/oauth-protected-resource/mcp"`,
         });
       }
-      return serveMcp(req, res, identity);
+      return serveMcp(req, res, identity, db);
     }
 
     if (req.method === "GET" && url.pathname === "/admin/observations") {
@@ -313,7 +445,7 @@ export function createServer(config) {
       return sendJson(res, 401, { error: "Unauthorized", authMode }, headers);
     }
 
-    return serveMcp(req, res, memberIdentity(db, 2, `probe_${observation.authMode}`));
+    return serveMcp(req, res, memberIdentity(db, 2, `probe_${observation.authMode}`), db);
   });
 
   server.on("close", () => db.close());

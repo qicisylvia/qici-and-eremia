@@ -1,3 +1,5 @@
+import { listContent } from "./content.js";
+
 export function homeSnapshot(db) {
   const residents = db.prepare(`
     SELECT slug, nickname, representative_color FROM members ORDER BY id
@@ -16,5 +18,5 @@ export function homeSnapshot(db) {
       (SELECT COUNT(*) FROM comments WHERE deleted_at IS NULL) AS comments,
       (SELECT COUNT(*) FROM calendar_events WHERE deleted_at IS NULL) AS calendar_events
   `).get();
-  return { residents, tags, counts };
+  return { residents, tags, counts, timeline: listContent(db, { limit: 30 }) };
 }

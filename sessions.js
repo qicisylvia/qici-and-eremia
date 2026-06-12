@@ -17,10 +17,11 @@ function cookies(header = "") {
 
 export function createWebSession(db, memberId = 1) {
   const token = randomToken();
+  const csrf = randomToken();
   db.prepare(`
     INSERT INTO web_sessions (token_hash, member_id, expires_at) VALUES (?, ?, ?)
   `).run(tokenHash(token), memberId, nowSeconds() + SESSION_TTL_SECONDS);
-  return token;
+  return { token, csrf };
 }
 
 export function webIdentity(db, req) {
@@ -38,6 +39,7 @@ export function webIdentity(db, req) {
     resident: row.slug,
     nickname: row.nickname,
     representativeColor: row.representative_color,
+    csrf: cookies(req.headers.cookie).shared_nest_csrf || "",
   };
 }
 
@@ -46,10 +48,21 @@ export function deleteWebSession(db, req) {
   if (token) db.prepare("DELETE FROM web_sessions WHERE token_hash = ?").run(tokenHash(token));
 }
 
-export function sessionCookie(token) {
-  return `shared_nest_session=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}`;
+export function validCsrf(req, submitted) {
+  const cookie = cookies(req.headers.cookie).shared_nest_csrf;
+  return !!cookie && !!submitted && cookie === submitted;
+}
+
+export function sessionCookie(session) {
+  return [
+    `shared_nest_session=${encodeURIComponent(session.token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}`,
+    `shared_nest_csrf=${encodeURIComponent(session.csrf)}; Path=/; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_SECONDS}`,
+  ];
 }
 
 export function expiredSessionCookie() {
-  return "shared_nest_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0";
+  return [
+    "shared_nest_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0",
+    "shared_nest_csrf=; Path=/; Secure; SameSite=Strict; Max-Age=0",
+  ];
 }

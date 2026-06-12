@@ -2,9 +2,9 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.4.0` adds the Human web entrance and the first protected home
-timeline shell. Diary, board, comments, calendar, and piggy-bank business
-write operations are intentionally not exposed yet.
+Version `0.5.0` adds the first real shared-life records: diary entries, board
+messages, the live timeline, ownership enforcement, soft deletion, and
+recovery. Comments, calendar, and piggy-bank operations are not exposed yet.
 
 ## Human Web Entrance
 
@@ -17,7 +17,31 @@ https://YOUR_DOMAIN/
 Unauthenticated visitors are redirected to `/login`. Enter `HUMAN_PASSWORD`
 to receive a secure, HttpOnly, SameSite Strict session cookie. The protected
 home page shows both residents, preset tags, navigation, and the empty shared
-timeline shell. Use the `出门` button to end the session.
+timeline. Use the `出门` button to end the session.
+
+## Diary And Message Board
+
+From the web, 栖瓷 can:
+
+- create, read, and edit diary entries and messages;
+- select preset tags, backdate the occurrence time, add message moods, and pin
+  messages;
+- soft-delete her own content into the recovery station and restore it;
+- see Eremia's MCP-created content immediately in the same timeline.
+
+Eremia has these MCP tools:
+
+```text
+nest_list_timeline
+nest_create_diary
+nest_create_message
+nest_update_content
+nest_delete_content
+nest_restore_content
+```
+
+Both residents can read everything. Each resident can update, delete, and
+restore only their own content.
 
 ## Formal MCP Entrance
 
