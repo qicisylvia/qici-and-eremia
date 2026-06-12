@@ -25,7 +25,7 @@ function nav(active) {
     ["/", "时间线", "timeline"],
     ["/diaries", "共同日记", "diary"],
     ["/messages", "留言板", "message"],
-    ["#", "日历", "calendar"],
+    ["/calendar", "日历", "calendar"],
     ["#", "存钱罐", "piggy"],
     ["/trash", "恢复站", "trash"],
   ];
@@ -61,6 +61,10 @@ function contentCard(item, identity, compact = false) {
 
 function timelineCard(event, identity) {
   if (event.activityType === "content") return contentCard(event.item, identity, true);
+  if (event.activityType === "calendar_event") {
+    const item = event.calendarEvent;
+    return `<article class="content-card compact"><div class="meta"><span class="dot" style="background:${escapeHtml(item.author.color)}"></span><strong>${escapeHtml(item.author.nickname)}</strong><span>${item.kind === "anniversary" ? "记下了纪念日" : item.kind === "future_plan" ? "安排了未来计划" : "记下了里程碑"}</span><time>${escapeHtml(item.date)}</time></div><h3>${escapeHtml(item.title)}</h3><div class="body">${escapeHtml(item.body)}</div><div class="actions"><a href="/calendar/day/${item.date}">去日历看看</a></div></article>`;
+  }
   const comment = event.comment;
   return `<article class="content-card compact comment-event">
     <div class="meta"><span class="dot" style="background:${escapeHtml(comment.authorColor)}"></span>
@@ -199,13 +203,64 @@ export function contentDetailPage(item, identity, interactions) {
 `);
 }
 
-export function trashPage(items, identity) {
+export function trashPage(items, identity, calendarEvents = []) {
   const cards = items.length ? items.map((item) => `<article class="trash-item panel">
     <div><strong>${escapeHtml(item.title || item.body.slice(0, 40))}</strong><p class="soft">${escapeHtml(item.author.nickname)} · ${item.kind === "diary" ? "日记" : "留言"}</p></div>
     ${item.author.id === identity.memberId ? `<form method="post" action="/content/${item.id}/restore">${csrf(identity)}<button type="submit">放回原处</button></form>` : ""}
-  </article>`).join("") : `<div class="empty panel">恢复站里空空的。</div>`;
-  return page("恢复站", `<div class="shell"><header><div><p class="eyebrow">可恢复的软删除</p><h1>恢复站</h1></div></header>${nav("trash")}<main class="trash-list">${cards}</main></div>`, `
+  </article>`).join("") : "";
+  const eventCards = calendarEvents.map((event) => `<article class="trash-item panel"><div><strong>${escapeHtml(event.title)}</strong><p class="soft">${escapeHtml(event.author.nickname)} · 日历事件</p></div>${event.author.id === identity.memberId ? `<form method="post" action="/calendar/events/${event.id}/restore">${csrf(identity)}<button type="submit">放回日历</button></form>` : ""}</article>`).join("");
+  const empty = !items.length && !calendarEvents.length ? `<div class="empty panel">恢复站里空空的。</div>` : "";
+  return page("恢复站", `<div class="shell"><header><div><p class="eyebrow">可恢复的软删除</p><h1>恢复站</h1></div></header>${nav("trash")}<main class="trash-list">${cards}${eventCards}${empty}</main></div>`, `
 header{padding:26px 4px 20px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0}nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;color:#a0928c;overflow:auto}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}.trash-list{max-width:760px;margin:24px auto;display:grid;gap:12px}.trash-item{padding:18px;display:flex;justify-content:space-between;align-items:center}.trash-item p{margin:5px 0 0}.trash-item button{border:1px solid var(--line);background:white;padding:8px 12px;border-radius:999px;cursor:pointer}.empty{padding:70px;text-align:center}
+`);
+}
+
+function monthLink(year, month) {
+  const date = new Date(Date.UTC(year, month - 1, 1));
+  return `/calendar?month=${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function calendarPage(snapshot, identity) {
+  const blanks = Array.from({ length: snapshot.firstWeekday }, () => "<span class=\"day blank\"></span>").join("");
+  const days = Array.from({ length: snapshot.lastDay }, (_, index) => {
+    const number = index + 1;
+    const date = `${snapshot.month}-${String(number).padStart(2, "0")}`;
+    const count = snapshot.counts[date] || 0;
+    return `<a class="day ${count ? "has-things" : ""}" href="/calendar/day/${date}"><strong>${number}</strong>${count ? `<small>${count} 件事</small>` : ""}</a>`;
+  }).join("");
+  return page("日历", `<div class="shell"><header><div><p class="eyebrow">按日子回看共同生活</p><h1>${snapshot.year} 年 ${snapshot.monthNumber} 月</h1></div>
+  <a class="primary" href="/calendar/new">记下一件事</a></header>${nav("calendar")}
+  <div class="month-nav"><a href="${monthLink(snapshot.year, snapshot.monthNumber - 1)}">← 上个月</a><a href="/calendar">这个月</a><a href="${monthLink(snapshot.year, snapshot.monthNumber + 1)}">下个月 →</a></div>
+  <main class="calendar panel"><div class="week">${["日","一","二","三","四","五","六"].map((day) => `<span>${day}</span>`).join("")}</div><div class="days">${blanks}${days}</div></main></div>`, `
+header{display:flex;justify-content:space-between;align-items:center;padding:26px 4px 20px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0}.primary{background:#8d7568;color:#fff;padding:10px 15px;border-radius:999px;text-decoration:none}nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;color:#a0928c;overflow:auto}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}.month-nav{display:flex;justify-content:space-between;margin:22px 4px}.month-nav a{color:var(--muted);text-decoration:none}.calendar{padding:18px}.week,.days{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}.week{text-align:center;color:var(--muted);font-size:12px;margin-bottom:8px}.day{min-height:100px;padding:10px;border-radius:14px;text-decoration:none;color:var(--ink);background:#fff}.day.has-things{background:#f2ebf7}.day small{display:block;color:var(--muted);margin-top:12px}.blank{background:transparent}@media(max-width:650px){.day{min-height:62px;padding:7px}.day small{font-size:9px;margin-top:5px}.calendar{padding:8px}}
+`);
+}
+
+export function calendarDayPage(snapshot, identity) {
+  const events = snapshot.events.map((event) => `<article class="event panel"><div><p class="soft">${event.kind === "anniversary" ? "纪念日" : event.kind === "future_plan" ? "未来计划" : "里程碑"} · ${escapeHtml(event.author.nickname)}</p><h3>${escapeHtml(event.title)}</h3><div>${escapeHtml(event.body)}</div></div>
+  ${event.author.id === identity.memberId ? `<div class="event-actions"><a href="/calendar/events/${event.id}/edit">编辑</a><form method="post" action="/calendar/events/${event.id}/delete">${csrf(identity)}<button type="submit">收起</button></form></div>` : ""}</article>`).join("");
+  const content = snapshot.content.map((item) => `<article class="event panel"><p class="soft">${item.kind === "diary" ? "共同日记" : "留言"}</p><a href="/content/${item.id}">${escapeHtml(item.title || item.body.slice(0, 50))}</a></article>`).join("");
+  const comments = snapshot.comments.map((comment) => `<article class="event panel"><p class="soft">${escapeHtml(comment.author_nickname)} 留下评论</p><a href="/content/${comment.content_item_id}">${escapeHtml(comment.body)}</a></article>`).join("");
+  return page(snapshot.date, `<div class="shell day-shell"><a class="back" href="/calendar">← 回到月历</a><header><div><p class="eyebrow">这一天的小窝</p><h1>${escapeHtml(snapshot.date)}</h1></div><a class="primary" href="/calendar/new?date=${snapshot.date}">记下一件事</a></header>
+  <main class="day-list">${events}${content}${comments || ""}${!events && !content && !comments ? `<div class="event panel">这一天还没有留下记录。</div>` : ""}</main></div>`, `
+.day-shell{max-width:800px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}header{display:flex;justify-content:space-between;align-items:center}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0}.primary{background:#8d7568;color:#fff;padding:10px 15px;border-radius:999px;text-decoration:none}.day-list{display:grid;gap:12px;margin-top:24px}.event{padding:20px;display:flex;justify-content:space-between;gap:20px}.event p{margin:0 0 8px}.event h3{margin:0 0 8px}.event a{color:var(--ink)}.event-actions{display:flex;gap:10px;align-items:start}.event-actions form{margin:0}.event-actions a,.event-actions button{border:0;background:none;color:var(--muted);cursor:pointer;text-decoration:none}
+`);
+}
+
+export function calendarFormPage(tags, identity, defaults = {}, error = null) {
+  const editing = !!defaults.id;
+  const selected = new Set(defaults.tags || []);
+  const tagInputs = tags.map((tag) => `<label class="tag-choice"><input type="checkbox" name="tags" value="${escapeHtml(tag.name)}" ${selected.has(tag.name) ? "checked" : ""}>${escapeHtml(tag.name)}</label>`).join("");
+  const date = defaults.date || formatLocalInput().slice(0, 10);
+  const option = (value, label) => `<option value="${value}" ${defaults.kind === value ? "selected" : ""}>${label}</option>`;
+  return page(editing ? "编辑日历事件" : "记下一件事", `<div class="shell form-shell"><a class="back" href="/calendar">← 回到月历</a><main class="panel editor"><p class="eyebrow">日历</p><h1>${editing ? "重新整理这件事" : "记下一件事"}</h1>
+  ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}<form method="post" action="${editing ? `/calendar/events/${defaults.id}/edit` : "/calendar/events"}">${csrf(identity)}
+  <label>类型<select name="kind">${option("future_plan","未来计划")}${option("anniversary","纪念日")}${option("milestone","里程碑")}</select></label>
+  <label>标题<input name="title" maxlength="200" required value="${escapeHtml(defaults.title || "")}"></label><label>说明<textarea name="body" maxlength="20000">${escapeHtml(defaults.body || "")}</textarea></label>
+  <label>日期<input name="date" type="date" value="${escapeHtml(date)}" required></label>
+  <label class="repeat"><input name="repeatsYearly" type="checkbox" value="1" ${defaults.repeatsYearly ? "checked" : ""}>作为纪念日时，每年重复</label>
+  <fieldset><legend>标签</legend><div class="tag-grid">${tagInputs}</div></fieldset><button class="submit" type="submit">${editing ? "保存修改" : "记到日历"}</button></form></main></div>`, `
+.form-shell{max-width:800px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}.editor{padding:30px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}.editor h1{margin:8px 0 24px}.editor label{display:block;margin-top:18px}.editor input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}textarea{min-height:150px}.repeat input{margin-right:8px}fieldset{border:0;padding:0;margin:22px 0}.tag-grid{display:flex;gap:8px;flex-wrap:wrap}.tag-choice{margin:0!important;padding:7px 10px;border:1px solid var(--line);border-radius:999px}.tag-choice input{margin-right:6px}.submit{padding:12px 18px;border:0;border-radius:10px;background:#8d7568;color:#fff;font-weight:700}.error{color:#a04747}
 `);
 }
 

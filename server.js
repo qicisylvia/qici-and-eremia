@@ -2,6 +2,16 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import {
+  createCalendarEvent,
+  daySnapshot,
+  deleteCalendarEvent,
+  getCalendarEvent,
+  listCalendarEvents,
+  monthSnapshot,
+  restoreCalendarEvent,
+  updateCalendarEvent,
+} from "./calendar.js";
+import {
   createContent,
   deleteContent,
   getContent,
@@ -20,6 +30,9 @@ import {
 } from "./interactions.js";
 import {
   authorizationPage,
+  calendarDayPage,
+  calendarFormPage,
+  calendarPage,
   contentDetailPage,
   contentFormPage,
   contentListPage,
@@ -239,7 +252,135 @@ export function createServer(config) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
       identity.csrfToken = csrfFormToken(req);
-      return sendHtml(res, 200, trashPage(listContent(db, { deletedOnly: true }), identity));
+      const deletedEvents = listCalendarEvents(db, { includeDeleted: true })
+        .filter((event) => event.deletedAt);
+      return sendHtml(res, 200, trashPage(
+        listContent(db, { deletedOnly: true }),
+        identity,
+        deletedEvents,
+      ));
+    }
+
+    if (req.method === "GET" && url.pathname === "/calendar") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+        year: "numeric", month: "2-digit", timeZone: "Asia/Shanghai",
+      }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+      const currentMonth = `${parts.year}-${parts.month}`;
+      try {
+        return sendHtml(res, 200, calendarPage(monthSnapshot(db, url.searchParams.get("month") || currentMonth), identity));
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message });
+      }
+    }
+
+    if (req.method === "GET" && url.pathname === "/calendar/new") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      return sendHtml(res, 200, calendarFormPage(listPresetTags(db), identity, { date: url.searchParams.get("date") }));
+    }
+
+    const calendarDayMatch = url.pathname.match(/^\/calendar\/day\/(\d{4}-\d{2}-\d{2})$/);
+    if (req.method === "GET" && calendarDayMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      try {
+        return sendHtml(res, 200, calendarDayPage(daySnapshot(db, calendarDayMatch[1]), identity));
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/calendar/events") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        const event = createCalendarEvent(db, identity.memberId, {
+          kind: form.get("kind"), title: form.get("title"), body: form.get("body"),
+          date: form.get("date"), repeatsYearly: form.get("repeatsYearly") === "1",
+          tags: form.getAll("tags"),
+        });
+        return redirect(res, `/calendar/day/${event.date}`);
+      } catch (error) {
+        identity.csrfToken = csrfFormToken(req);
+        return sendHtml(res, 400, calendarFormPage(listPresetTags(db), identity, { date: form.get("date") }, error.message));
+      }
+    }
+
+    const eventEditMatch = url.pathname.match(/^\/calendar\/events\/(\d+)\/edit$/);
+    if (req.method === "GET" && eventEditMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      const event = getCalendarEvent(db, eventEditMatch[1], true);
+      if (!event) return sendJson(res, 404, { error: "Not found" });
+      if (event.author.id !== identity.memberId) return sendJson(res, 403, { error: "Forbidden" });
+      if (event.deletedAt) return sendJson(res, 400, { error: "Restore deleted event before editing" });
+      return sendHtml(res, 200, calendarFormPage(listPresetTags(db), identity, event));
+    }
+
+    if (req.method === "POST" && eventEditMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      const event = getCalendarEvent(db, eventEditMatch[1], true);
+      if (!event) return sendJson(res, 404, { error: "Not found" });
+      try {
+        const updated = updateCalendarEvent(db, identity.memberId, event.id, {
+          kind: form.get("kind"), title: form.get("title"), body: form.get("body"),
+          date: form.get("date"), repeatsYearly: form.get("repeatsYearly") === "1",
+          tags: form.getAll("tags"),
+        });
+        return redirect(res, `/calendar/day/${updated.date}`);
+      } catch (error) {
+        identity.csrfToken = csrfFormToken(req);
+        const submitted = {
+          ...event,
+          kind: form.get("kind"),
+          title: form.get("title"),
+          body: form.get("body"),
+          date: form.get("date"),
+          repeatsYearly: form.get("repeatsYearly") === "1",
+          tags: form.getAll("tags"),
+        };
+        return sendHtml(res, error.message.includes("your own") ? 403 : 400,
+          calendarFormPage(listPresetTags(db), identity, submitted, error.message));
+      }
+    }
+
+    const eventDeleteMatch = url.pathname.match(/^\/calendar\/events\/(\d+)\/delete$/);
+    if (req.method === "POST" && eventDeleteMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        const event = deleteCalendarEvent(db, identity.memberId, eventDeleteMatch[1]);
+        return redirect(res, `/calendar/day/${event.date}`);
+      } catch (error) {
+        return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
+    }
+
+    const eventRestoreMatch = url.pathname.match(/^\/calendar\/events\/(\d+)\/restore$/);
+    if (req.method === "POST" && eventRestoreMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        restoreCalendarEvent(db, identity.memberId, eventRestoreMatch[1]);
+        return redirect(res, "/trash");
+      } catch (error) {
+        return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
     }
 
     const contentDetailMatch = url.pathname.match(/^\/content\/(\d+)$/);

@@ -2,8 +2,8 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.6.0` adds comments, nested replies, and heart reactions across the
-web and MCP. Calendar and piggy-bank operations are not exposed yet.
+Version `0.7.0` adds the shared calendar across web and MCP. Piggy-bank
+operations are the next planned feature.
 
 ## Human Web Entrance
 
@@ -59,6 +59,31 @@ nest_delete_comment
 nest_toggle_heart
 ```
 
+## Shared Calendar
+
+The calendar combines diary/message occurrence dates, comment dates, and
+explicit shared-life events. Both residents can create:
+
+- anniversaries, optionally repeated every year;
+- future plans;
+- important milestones.
+
+The web provides a month view, a day review, create/edit controls, and soft
+delete recovery. Each resident may edit, delete, and restore only their own
+calendar events.
+
+Eremia has these MCP tools:
+
+```text
+nest_calendar_month
+nest_calendar_day
+nest_list_calendar_events
+nest_create_calendar_event
+nest_update_calendar_event
+nest_delete_calendar_event
+nest_restore_calendar_event
+```
+
 ## Formal MCP Entrance
 
 - Both Claude clients use `https://YOUR_DOMAIN/mcp`.
@@ -68,8 +93,8 @@ nest_toggle_heart
 - Both login methods always resolve to the fixed `claude` resident.
 - The stable internal resident is `claude`; its display nickname is `Eremia`.
 
-The only formal tool currently exposed is `nest_whoami`, used to verify the
-authenticated resident and login method.
+`nest_whoami` verifies the authenticated resident and login method. Content,
+interaction, and calendar tools share the same authenticated MCP entrance.
 
 ## Zeabur Upgrade
 

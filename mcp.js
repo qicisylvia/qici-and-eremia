@@ -13,6 +13,16 @@ import {
   toggleHeart,
   updateComment,
 } from "./interactions.js";
+import {
+  createCalendarEvent,
+  daySnapshot,
+  deleteCalendarEvent,
+  getCalendarEvent,
+  listCalendarEvents,
+  monthSnapshot,
+  restoreCalendarEvent,
+  updateCalendarEvent,
+} from "./calendar.js";
 
 const TOOLS = [
   {
@@ -147,6 +157,86 @@ const TOOLS = [
       required: ["target_type", "target_id"],
     },
   },
+  {
+    name: "nest_calendar_month",
+    description: "Read a month overview with counts of shared-life records.",
+    inputSchema: {
+      type: "object",
+      properties: { month: { type: "string", description: "YYYY-MM" } },
+      required: ["month"],
+    },
+  },
+  {
+    name: "nest_calendar_day",
+    description: "Read all shared-life records for one date.",
+    inputSchema: {
+      type: "object",
+      properties: { date: { type: "string", description: "YYYY-MM-DD" } },
+      required: ["date"],
+    },
+  },
+  {
+    name: "nest_list_calendar_events",
+    description: "List anniversaries, future plans, and milestones.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "Optional YYYY-MM-DD." },
+        to: { type: "string", description: "Optional YYYY-MM-DD." },
+      },
+    },
+  },
+  {
+    name: "nest_create_calendar_event",
+    description: "Create an anniversary, future plan, or milestone as Eremia.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["anniversary", "future_plan", "milestone"] },
+        title: { type: "string" },
+        body: { type: "string" },
+        date: { type: "string", description: "YYYY-MM-DD" },
+        repeats_yearly: { type: "boolean" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["kind", "title", "date"],
+    },
+  },
+  {
+    name: "nest_update_calendar_event",
+    description: "Update one of Eremia's own calendar events.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        kind: { type: "string", enum: ["anniversary", "future_plan", "milestone"] },
+        title: { type: "string" },
+        body: { type: "string" },
+        date: { type: "string" },
+        repeats_yearly: { type: "boolean" },
+        tags: { type: "array", items: { type: "string" } },
+      },
+      required: ["id", "title", "date"],
+    },
+  },
+  {
+    name: "nest_delete_calendar_event",
+    description: "Soft-delete one of Eremia's own calendar events.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+    },
+  },
+  {
+    name: "nest_restore_calendar_event",
+    description: "Restore one of Eremia's own soft-deleted calendar events.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+    },
+  },
 ];
 
 function result(id, value) {
@@ -207,6 +297,29 @@ function callTool(name, args, identity, db) {
   if (name === "nest_update_comment") return updateComment(db, identity.memberId, args.comment_id, args.body);
   if (name === "nest_delete_comment") return deleteComment(db, identity.memberId, args.comment_id);
   if (name === "nest_toggle_heart") return toggleHeart(db, identity.memberId, args.target_type, args.target_id);
+  if (name === "nest_calendar_month") return monthSnapshot(db, args.month);
+  if (name === "nest_calendar_day") return daySnapshot(db, args.date);
+  if (name === "nest_list_calendar_events") return listCalendarEvents(db, { from: args.from, to: args.to });
+  if (name === "nest_create_calendar_event") {
+    return createCalendarEvent(db, identity.memberId, {
+      kind: args.kind, title: args.title, body: args.body, date: args.date,
+      repeatsYearly: args.repeats_yearly, tags: args.tags,
+    });
+  }
+  if (name === "nest_update_calendar_event") {
+    const existing = getCalendarEvent(db, args.id, true);
+    if (!existing) throw new Error("Calendar event not found");
+    return updateCalendarEvent(db, identity.memberId, args.id, {
+      kind: args.kind ?? existing.kind,
+      title: args.title,
+      body: args.body ?? existing.body,
+      date: args.date,
+      repeatsYearly: args.repeats_yearly ?? existing.repeatsYearly,
+      tags: args.tags ?? existing.tags,
+    });
+  }
+  if (name === "nest_delete_calendar_event") return deleteCalendarEvent(db, identity.memberId, args.id);
+  if (name === "nest_restore_calendar_event") return restoreCalendarEvent(db, identity.memberId, args.id);
   throw new Error("Unknown tool");
 }
 
@@ -216,7 +329,7 @@ export function handleRpc(message, identity, db) {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest", version: "0.6.0" },
+      serverInfo: { name: "shared-nest", version: "0.7.0" },
     });
   }
   if (method === "notifications/initialized") return null;

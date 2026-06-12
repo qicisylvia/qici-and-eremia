@@ -1,4 +1,5 @@
 import { listContent } from "./content.js";
+import { listCalendarEvents } from "./calendar.js";
 
 export function homeSnapshot(db) {
   const residents = db.prepare(`
@@ -46,7 +47,12 @@ export function homeSnapshot(db) {
       authorColor: row.author_color,
     },
   }));
-  const timeline = [...contentEvents, ...commentEvents]
+  const calendarEvents = listCalendarEvents(db).map((event) => ({
+    activityType: "calendar_event",
+    eventAt: `${event.date}T00:00:00+08:00`,
+    calendarEvent: event,
+  }));
+  const timeline = [...contentEvents, ...commentEvents, ...calendarEvents]
     .sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt))
     .slice(0, 30);
   return { residents, tags, counts, timeline };
