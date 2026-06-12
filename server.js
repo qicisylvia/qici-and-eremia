@@ -2,7 +2,8 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import { listObservations, openDatabase } from "./db.js";
-import { authorizationPage } from "./html.js";
+import { homeSnapshot } from "./home.js";
+import { authorizationPage, homePage, loginPage } from "./html.js";
 import { handleRpc } from "./mcp.js";
 import {
   approveAuthorization,
@@ -15,7 +16,15 @@ import {
   validateOAuthAccessToken,
 } from "./oauth.js";
 import { authenticateAndObserve, identifyMode } from "./probe.js";
+import { verifyPassword } from "./password.js";
 import { bearerToken, secureEqual } from "./security.js";
+import {
+  createWebSession,
+  deleteWebSession,
+  expiredSessionCookie,
+  sessionCookie,
+  webIdentity,
+} from "./sessions.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const AUTH_FAILURE_WINDOW_MS = 15 * 60 * 1000;
@@ -26,6 +35,7 @@ function sendJson(res, status, value, extraHeaders = {}) {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
+    "x-content-type-options": "nosniff",
     ...extraHeaders,
   });
   res.end(body);
@@ -36,8 +46,16 @@ function sendHtml(res, status, body) {
     "content-type": "text/html; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
   });
   res.end(body);
+}
+
+function redirect(res, location, extraHeaders = {}) {
+  res.writeHead(303, { location, "cache-control": "no-store", ...extraHeaders });
+  res.end();
 }
 
 async function readBody(req) {
@@ -63,6 +81,12 @@ function oauthError(res, message, status = 400) {
   return sendJson(res, status, { error: "invalid_request", error_description: message }, {
     "cache-control": "no-store",
   });
+}
+
+function humanPasswordAccepted(config, password) {
+  return config.humanPasswordHash
+    ? verifyPassword(password, config.humanPasswordHash)
+    : secureEqual(password, config.humanPassword);
 }
 
 function authenticateMcp(db, config, req) {
@@ -134,6 +158,38 @@ export function createServer(config) {
 
     if (req.method === "GET" && url.pathname === "/health") {
       return sendJson(res, 200, { status: "ok", service: "shared-nest" });
+    }
+
+    if (req.method === "GET" && url.pathname === "/login") {
+      return webIdentity(db, req)
+        ? redirect(res, "/")
+        : sendHtml(res, 200, loginPage());
+    }
+
+    if (req.method === "POST" && url.pathname === "/login") {
+      const form = await readForm(req);
+      if (authIsBlocked(req)) {
+        return sendHtml(res, 429, loginPage("密码尝试次数太多，请十五分钟后再回来。"));
+      }
+      if (!humanPasswordAccepted(config, form.get("password"))) {
+        recordAuthFailure(req);
+        return sendHtml(res, 401, loginPage("密码不对，再想想。"));
+      }
+      authFailures.delete(authFailureKey(req));
+      const token = createWebSession(db, 1);
+      return redirect(res, "/", { "set-cookie": sessionCookie(token) });
+    }
+
+    if (req.method === "POST" && url.pathname === "/logout") {
+      deleteWebSession(db, req);
+      return redirect(res, "/login", { "set-cookie": expiredSessionCookie() });
+    }
+
+    if (req.method === "GET" && url.pathname === "/") {
+      const identity = webIdentity(db, req);
+      return identity
+        ? sendHtml(res, 200, homePage(homeSnapshot(db), identity))
+        : redirect(res, "/login");
     }
 
     if (req.method === "GET" && [

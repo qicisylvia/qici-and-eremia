@@ -2,9 +2,22 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.3.0` establishes the formal authenticated MCP entrance and the
-settled phase-one product schema. Diary, board, comments, tags, calendar, and
-piggy-bank business tools are intentionally not exposed yet.
+Version `0.4.0` adds the Human web entrance and the first protected home
+timeline shell. Diary, board, comments, calendar, and piggy-bank business
+write operations are intentionally not exposed yet.
+
+## Human Web Entrance
+
+Open the bare domain:
+
+```text
+https://YOUR_DOMAIN/
+```
+
+Unauthenticated visitors are redirected to `/login`. Enter `HUMAN_PASSWORD`
+to receive a secure, HttpOnly, SameSite Strict session cookie. The protected
+home page shows both residents, preset tags, navigation, and the empty shared
+timeline shell. Use the `出门` button to end the session.
 
 ## Formal MCP Entrance
 
