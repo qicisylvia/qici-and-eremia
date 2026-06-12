@@ -106,3 +106,8 @@ Healthy startup logs end with:
 ```text
 shared-nest auth probe listening on port 8080
 ```
+
+GitHub's web uploader may flatten selected folders, placing `server.js` and
+`001_phase_one_schema.sql` directly at the repository root. The current
+Dockerfile and migration loader support both that flat layout and the original
+`src/` plus `migrations/` layout.

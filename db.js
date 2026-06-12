@@ -3,11 +3,21 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-const MIGRATIONS_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "migrations",
-);
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+function findMigrationsDir() {
+  const candidates = [
+    path.resolve(MODULE_DIR, "..", "migrations"),
+    path.resolve(MODULE_DIR, "migrations"),
+    MODULE_DIR,
+  ];
+  const migrationsDir = candidates.find((candidate) =>
+    fs.existsSync(candidate)
+    && fs.readdirSync(candidate).some((name) => /^\d+_.+\.sql$/.test(name))
+  );
+  if (!migrationsDir) throw new Error("No numbered SQL migrations were found");
+  return migrationsDir;
+}
 
 export function openDatabase(databasePath) {
   fs.mkdirSync(path.dirname(databasePath), { recursive: true });
@@ -28,12 +38,13 @@ function migrate(db) {
   const applied = new Set(
     db.prepare("SELECT version FROM schema_migrations").all().map((row) => row.version),
   );
-  const files = fs.readdirSync(MIGRATIONS_DIR).filter((name) => name.endsWith(".sql")).sort();
+  const migrationsDir = findMigrationsDir();
+  const files = fs.readdirSync(migrationsDir).filter((name) => /^\d+_.+\.sql$/.test(name)).sort();
   const record = db.prepare("INSERT INTO schema_migrations (version) VALUES (?)");
 
   for (const file of files) {
     if (applied.has(file)) continue;
-    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
+    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
     db.exec("BEGIN IMMEDIATE");
     try {
       db.exec(sql);
