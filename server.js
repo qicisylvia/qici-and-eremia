@@ -2,11 +2,24 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import { listObservations, openDatabase } from "./db.js";
+import { authorizationPage } from "./html.js";
 import { handleRpc } from "./mcp.js";
+import {
+  approveAuthorization,
+  exchangeAuthorizationCode,
+  oauthMetadata,
+  refreshAccessToken,
+  registerClient,
+  resourceMetadata,
+  validateAuthorizationRequest,
+  validateOAuthAccessToken,
+} from "./oauth.js";
 import { authenticateAndObserve, identifyMode } from "./probe.js";
 import { bearerToken, secureEqual } from "./security.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
+const AUTH_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const AUTH_FAILURE_LIMIT = 5;
 
 function sendJson(res, status, value, extraHeaders = {}) {
   const body = JSON.stringify(value);
@@ -18,7 +31,16 @@ function sendJson(res, status, value, extraHeaders = {}) {
   res.end(body);
 }
 
-async function readJson(req) {
+function sendHtml(res, status, body) {
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": Buffer.byteLength(body),
+    "cache-control": "no-store",
+  });
+  res.end(body);
+}
+
+async function readBody(req) {
   let size = 0;
   const chunks = [];
   for await (const chunk of req) {
@@ -26,16 +48,172 @@ async function readJson(req) {
     if (size > MAX_BODY_BYTES) throw new Error("Request body too large");
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJson(req) {
+  return JSON.parse(await readBody(req));
+}
+
+async function readForm(req) {
+  return new URLSearchParams(await readBody(req));
+}
+
+function oauthError(res, message, status = 400) {
+  return sendJson(res, status, { error: "invalid_request", error_description: message }, {
+    "cache-control": "no-store",
+  });
+}
+
+function authenticateMcp(db, config, req) {
+  const token = bearerToken(req.headers);
+  if (!token) return null;
+  if (secureEqual(token, config.mcpStaticToken)) {
+    return { resident: "claude", memberId: 2, authMethod: "static_bearer" };
+  }
+  const oauthToken = validateOAuthAccessToken(db, config, token);
+  return oauthToken
+    ? { resident: "claude", memberId: oauthToken.member_id, authMethod: "oauth" }
+    : null;
+}
+
+async function serveMcp(req, res, identity) {
+  if (req.method === "GET") {
+    return sendJson(res, 405, { error: "Use POST for Streamable HTTP MCP" }, { allow: "POST" });
+  }
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
+  try {
+    const payload = await readJson(req);
+    const messages = Array.isArray(payload) ? payload : [payload];
+    const responses = messages.map((message) => handleRpc(message, identity)).filter(Boolean);
+    if (responses.length === 0) {
+      res.writeHead(202);
+      return res.end();
+    }
+    return sendJson(res, 200, Array.isArray(payload) ? responses : responses[0]);
+  } catch (error) {
+    return sendJson(res, 400, { error: error.message });
+  }
 }
 
 export function createServer(config) {
   const db = openDatabase(config.databasePath);
+  const authFailures = new Map();
+  function authFailureKey(req) {
+    return req.socket.remoteAddress || "unknown";
+  }
+  function authIsBlocked(req) {
+    const entry = authFailures.get(authFailureKey(req));
+    if (!entry || entry.resetAt <= Date.now()) return false;
+    return entry.count >= AUTH_FAILURE_LIMIT;
+  }
+  function recordAuthFailure(req) {
+    const key = authFailureKey(req);
+    const current = authFailures.get(key);
+    const entry = !current || current.resetAt <= Date.now()
+      ? { count: 0, resetAt: Date.now() + AUTH_FAILURE_WINDOW_MS }
+      : current;
+    entry.count += 1;
+    authFailures.set(key, entry);
+  }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
     if (req.method === "GET" && url.pathname === "/health") {
-      return sendJson(res, 200, { status: "ok", service: "shared-nest-auth-probe" });
+      return sendJson(res, 200, { status: "ok", service: "shared-nest" });
+    }
+
+    if (req.method === "GET" && [
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-authorization-server/mcp",
+      "/.well-known/openid-configuration",
+    ].includes(url.pathname)) {
+      return sendJson(res, 200, oauthMetadata(config));
+    }
+
+    if (req.method === "GET" && [
+      "/.well-known/oauth-protected-resource",
+      "/.well-known/oauth-protected-resource/mcp",
+    ].includes(url.pathname)) {
+      return sendJson(res, 200, resourceMetadata(config));
+    }
+
+    if (req.method === "POST" && url.pathname === "/register") {
+      try {
+        return sendJson(res, 201, registerClient(db, await readJson(req)), {
+          "cache-control": "no-store",
+        });
+      } catch (error) {
+        return oauthError(res, error.message);
+      }
+    }
+
+    if (req.method === "GET" && url.pathname === "/authorize") {
+      try {
+        const request = validateAuthorizationRequest(db, config, url.searchParams);
+        return sendHtml(res, 200, authorizationPage({ ...request, params: url.searchParams }));
+      } catch (error) {
+        return sendHtml(res, 400, authorizationPage({
+          clientName: "Unknown connector",
+          params: new URLSearchParams(),
+        }, error.message));
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/authorize") {
+      const form = await readForm(req);
+      const password = form.get("password");
+      form.delete("password");
+      if (authIsBlocked(req)) {
+        return sendHtml(res, 429, authorizationPage({
+          clientName: "Claude connector",
+          params: form,
+        }, "Too many incorrect password attempts. Please wait 15 minutes."));
+      }
+      try {
+        const redirect = approveAuthorization(db, config, form, password);
+        authFailures.delete(authFailureKey(req));
+        res.writeHead(302, { location: redirect, "cache-control": "no-store" });
+        return res.end();
+      } catch (error) {
+        if (error.message === "Incorrect Human password") recordAuthFailure(req);
+        let request = { clientName: "Unknown connector", params: form };
+        try {
+          request = { ...validateAuthorizationRequest(db, config, form), params: form };
+        } catch {}
+        return sendHtml(res, 400, authorizationPage(request, error.message));
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/token") {
+      try {
+        const form = await readForm(req);
+        const body = Object.fromEntries(form);
+        const token = body.grant_type === "authorization_code"
+          ? exchangeAuthorizationCode(db, config, body)
+          : body.grant_type === "refresh_token"
+            ? refreshAccessToken(db, config, body)
+            : (() => { throw new Error("Unsupported grant_type"); })();
+        return sendJson(res, 200, token, {
+          "cache-control": "no-store",
+          pragma: "no-cache",
+        });
+      } catch (error) {
+        return sendJson(res, 400, {
+          error: "invalid_grant",
+          error_description: error.message,
+        }, { "cache-control": "no-store" });
+      }
+    }
+
+    if (url.pathname === "/mcp") {
+      const identity = authenticateMcp(db, config, req);
+      if (!identity) {
+        return sendJson(res, 401, { error: "Unauthorized" }, {
+          "www-authenticate": `Bearer resource_metadata="${config.oauthIssuer}/.well-known/oauth-protected-resource/mcp"`,
+        });
+      }
+      return serveMcp(req, res, identity);
     }
 
     if (req.method === "GET" && url.pathname === "/admin/observations") {
@@ -51,6 +229,7 @@ export function createServer(config) {
 
     const authMode = identifyMode(url.pathname);
     if (!authMode) return sendJson(res, 404, { error: "Not found" });
+    if (!config.probeToken) return sendJson(res, 404, { error: "Not found" });
 
     const observation = authenticateAndObserve({
       db,
@@ -65,25 +244,11 @@ export function createServer(config) {
       return sendJson(res, 401, { error: "Unauthorized", authMode }, headers);
     }
 
-    if (req.method === "GET") {
-      return sendJson(res, 405, { error: "Use POST for Streamable HTTP MCP" }, {
-        allow: "POST",
-      });
-    }
-    if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
-
-    try {
-      const payload = await readJson(req);
-      const messages = Array.isArray(payload) ? payload : [payload];
-      const responses = messages.map((message) => handleRpc(message, observation)).filter(Boolean);
-      if (responses.length === 0) {
-        res.writeHead(202);
-        return res.end();
-      }
-      return sendJson(res, 200, Array.isArray(payload) ? responses : responses[0]);
-    } catch (error) {
-      return sendJson(res, 400, { error: error.message });
-    }
+    return serveMcp(req, res, {
+      resident: "claude",
+      memberId: 2,
+      authMethod: `probe_${observation.authMode}`,
+    });
   });
 
   server.on("close", () => db.close());
@@ -93,7 +258,7 @@ export function createServer(config) {
 export function start(config = loadConfig()) {
   const server = createServer(config);
   server.listen(config.port, "0.0.0.0", () => {
-    console.log(`shared-nest auth probe listening on port ${config.port}`);
+    console.log(`shared-nest listening on port ${config.port}`);
   });
   return server;
 }

@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export function secureEqual(left, right) {
   const a = Buffer.from(String(left || ""));
@@ -9,6 +9,14 @@ export function secureEqual(left, right) {
 export function fingerprint(value) {
   if (!value) return null;
   return createHash("sha256").update(String(value)).digest("hex").slice(0, 12);
+}
+
+export function tokenHash(value) {
+  return createHash("sha256").update(String(value || "")).digest("hex");
+}
+
+export function randomToken(bytes = 32) {
+  return randomBytes(bytes).toString("base64url");
 }
 
 export function bearerToken(headers) {

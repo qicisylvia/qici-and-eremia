@@ -1,113 +1,153 @@
 # Shared Nest
 
-Phase-one foundation for a private shared home used by exactly two residents:
-Human and Claude.
+Private shared home for exactly two residents: Human and Claude.
 
-This release intentionally contains only:
+Version `0.2.0` establishes the formal authenticated MCP entrance and the
+phase-one SQLite schema. Diary, board, comments, tags, calendar, and piggy-bank
+business tools are intentionally not exposed yet.
 
-- an authenticated remote MCP auth probe;
-- a protected observation report;
-- the phase-one SQLite schema and architecture decisions.
+## Formal MCP Entrance
 
-It does **not** expose diary, board, comment, tag, calendar, or piggy-bank
-business operations yet.
+Both Claude clients use the same URL:
 
-## Why This Probe Is Different
+```text
+https://YOUR_DOMAIN/mcp
+```
 
-The reference Notion MCP accepts several credential locations through one
-fallback extractor. That cannot prove which behavior the client supports.
-Shared Nest gives every candidate mechanism a separate URL and records only
-redacted transport facts.
+- Third-party API client sends `Authorization: Bearer MCP_STATIC_TOKEN`.
+- Claude.ai discovers this service's OAuth server, opens the Human approval
+  page, and then uses short-lived OAuth Bearer tokens.
+- Both login methods always resolve to the fixed `claude` resident.
 
-The probe never has an unauthenticated MCP mode. `/health` is public and
-contains no private data. `/admin/observations` always requires `ADMIN_API_KEY`.
+The only formal tool currently exposed is `nest_whoami`, used to verify the
+authenticated resident and login method.
 
-## Local Configuration
+## Zeabur Upgrade
 
-Requires Node.js 22.13 or newer.
+Upload the current package over the existing GitHub repository and redeploy.
+Keep the persistent Volume mounted at `/app/data`.
+
+Set these variables:
 
 ```env
 PORT=8080
-DATA_DIR=./data
-PROBE_TOKEN=replace-with-a-long-random-secret
-ADMIN_API_KEY=replace-with-a-different-long-random-secret
+DATA_DIR=/app/data
+OAUTH_ISSUER=https://YOUR_EXACT_ZEABUR_DOMAIN
+MCP_STATIC_TOKEN=a-new-random-secret-at-least-24-characters
+ADMIN_API_KEY=your-existing-admin-key-at-least-24-characters
+HUMAN_PASSWORD=a-unique-password-at-least-12-characters
 ```
 
-Run:
+Important:
 
-```bash
-npm test
-npm start
-```
+- `OAUTH_ISSUER` must exactly match the public HTTPS domain, with no trailing
+  slash.
+- Use a Human password unique to Shared Nest. Do not reuse an important
+  account password.
+- `HUMAN_PASSWORD` is supported for easy first deployment. Later, generate a
+  scrypt hash with `npm run hash-password -- "password"` and replace it with
+  `HUMAN_PASSWORD_HASH`.
+- `PROBE_TOKEN` is optional. Keep it only while diagnostic probe routes are
+  useful; removing it disables all four probe routes.
 
-## Probe Endpoints
-
-Configure and test these as four separate remote MCP connectors. Use the same
-`PROBE_TOKEN` value for each.
-
-| Test | MCP URL | Client configuration |
-| --- | --- | --- |
-| Bearer | `https://DOMAIN/mcp/bearer` | Set authorization token |
-| Custom header | `https://DOMAIN/mcp/x-api-key` | Set `X-API-Key` |
-| Query | `https://DOMAIN/mcp/query?probe_token=TOKEN` | URL only |
-| Path | `https://DOMAIN/mcp/path/TOKEN` | URL only |
-
-If a connector succeeds, call the `auth_probe_report` tool. It returns the
-accepted channel and observation ID.
-
-Read the complete redacted report:
-
-```bash
-curl https://DOMAIN/admin/observations \
-  -H "Authorization: Bearer ADMIN_API_KEY"
-```
-
-Interpretation:
-
-- no observation: the client never reached that URL;
-- rejected observation: it reached the URL but omitted or changed the token;
-- accepted `GET` followed by accepted `POST`: it preserves auth across both;
-- accepted `POST`: that mechanism is viable for Streamable HTTP MCP.
-
-## Zeabur Deployment
-
-1. Put this `shared-nest` folder in a private GitHub repository.
-2. In Zeabur, create a service from the repository. The included `Dockerfile`
-   pins Node 22 and starts the probe.
-3. Add a persistent Volume mounted at `/app/data`.
-4. Set `PROBE_TOKEN` and `ADMIN_API_KEY` to two different random secrets of at
-   least 24 characters. Keep `DATA_DIR=/app/data` and `PORT=8080`.
-5. Expose port `8080` and generate an HTTPS domain.
-6. Confirm `https://DOMAIN/health` returns `{"status":"ok",...}`.
-7. Run the four connector tests above, then inspect `/admin/observations`.
-
-After the client behavior is known, the production MCP route should accept
-only the strongest proven mechanism and map it directly to Claude.
-
-## Zeabur 502 Troubleshooting
-
-A `502` comes from Zeabur's gateway and means the application is not listening.
-Open the service's **Logs** tab and inspect the first startup error.
-
-Common causes:
-
-- `PROBE_TOKEN is required` or `ADMIN_API_KEY is required`: add both variables.
-- `... must be at least 24 characters`: replace the short value and redeploy.
-- `EACCES`, `SQLITE_CANTOPEN`, or `unable to open database file`: confirm the
-  Volume is mounted at exactly `/app/data` and deploy the current Dockerfile.
-- `No such built-in module: node:sqlite`: Zeabur did not use the Dockerfile and
-  selected an old Node runtime. Set the repository root to this folder or force
-  Dockerfile deployment.
-- The logs say the server is listening but the domain still returns `502`:
-  expose service port `8080` and leave `PORT=8080`.
-
-Healthy startup logs end with:
+Healthy startup ends with:
 
 ```text
-shared-nest auth probe listening on port 8080
+shared-nest listening on port 8080
 ```
 
-GitHub's web uploader may flatten selected folders, placing `server.js` and
-`001_phase_one_schema.sql` directly at the repository root. The current
-Dockerfile and migration loader support both that flat layout and the original
-`src/` plus `migrations/` layout.
+Health check:
+
+```text
+https://YOUR_DOMAIN/health
+```
+
+Expected:
+
+```json
+{"status":"ok","service":"shared-nest"}
+```
+
+## Connect Third-Party Claude
+
+Configure:
+
+```text
+MCP URL: https://YOUR_DOMAIN/mcp
+Authorization/Bearer Token: the MCP_STATIC_TOKEN value
+```
+
+Restart the third-party app after changing its MCP configuration, then ask
+Claude to call `nest_whoami`. The result should contain:
+
+```json
+{"resident":"claude","authMethod":"static_bearer"}
+```
+
+## Connect Claude.ai
+
+Add a custom connector with only:
+
+```text
+https://YOUR_DOMAIN/mcp
+```
+
+Do not manually provide an OAuth Client ID. Shared Nest supports dynamic client
+registration. Claude.ai should open the Shared Nest authorization page. Enter
+the `HUMAN_PASSWORD`, click allow, and then call `nest_whoami`.
+
+Expected result:
+
+```json
+{"resident":"claude","authMethod":"oauth"}
+```
+
+## OAuth Security
+
+- Authorization Code with PKCE S256 is mandatory.
+- Authorization codes are single-use and expire after five minutes.
+- Access tokens expire after one hour.
+- Refresh tokens rotate on every use and expire after 30 days.
+- OAuth tokens are stored only as SHA-256 hashes.
+- Human password attempts are limited to five failures per 15 minutes.
+- OAuth tokens are bound to the exact `/mcp` resource.
+
+## Optional Diagnostic Probes
+
+If `PROBE_TOKEN` is set, the earlier authenticated probe routes remain
+available:
+
+```text
+/mcp/bearer
+/mcp/x-api-key
+/mcp/query?probe_token=...
+/mcp/path/...
+```
+
+Read their redacted observations using `ADMIN_API_KEY`:
+
+```powershell
+Invoke-RestMethod `
+  -Uri "https://YOUR_DOMAIN/admin/observations" `
+  -Headers @{ Authorization = "Bearer YOUR_ADMIN_API_KEY" } |
+  ConvertTo-Json -Depth 10
+```
+
+Query and path credentials are diagnostics only because URLs may appear in
+client, proxy, or hosting logs.
+
+## Troubleshooting
+
+A Zeabur `502` means the process is not listening. Read the first startup error
+in the service Logs tab.
+
+- `OAUTH_ISSUER is required`: add the exact public HTTPS domain.
+- `MCP_STATIC_TOKEN is required`: add a static token of at least 24 characters.
+- `Set HUMAN_PASSWORD_HASH, or HUMAN_PASSWORD...`: add a unique Human password.
+- `SQLITE_CANTOPEN` or `EACCES`: confirm the Volume mount is `/app/data`.
+- `Cannot find module /app/src/server.js`: upload the current Dockerfile. It
+  supports both normal directories and GitHub web uploader's flat layout.
+
+GitHub's web uploader may flatten selected folders. The Dockerfile and
+migration loader support both the flat layout and the original `src/` plus
+`migrations/` layout.

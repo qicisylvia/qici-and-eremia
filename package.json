@@ -1,13 +1,14 @@
 {
   "name": "shared-nest",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Private shared home for Human and Claude; phase-one auth probe and schema.",
   "type": "module",
   "scripts": {
-    "start": "node src/server.js",
+    "start": "node start.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --test"
+    "check": "node --check src/server.js && node --test",
+    "hash-password": "node hash-password.js"
   },
   "engines": {
     "node": ">=22.13"

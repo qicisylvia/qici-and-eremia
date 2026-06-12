@@ -1,7 +1,7 @@
 const TOOLS = [
   {
-    name: "auth_probe_report",
-    description: "Report which authentication channel reached this MCP endpoint.",
+    name: "nest_whoami",
+    description: "Confirm the authenticated Shared Nest resident and login method.",
     inputSchema: { type: "object", properties: {} },
   },
 ];
@@ -18,13 +18,13 @@ function toolText(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
 
-export function handleRpc(message, observation) {
+export function handleRpc(message, identity) {
   const { id, method, params = {} } = message || {};
   if (method === "initialize") {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest-auth-probe", version: "0.1.0" },
+      serverInfo: { name: "shared-nest", version: "0.2.0" },
     });
   }
   if (method === "notifications/initialized") return null;
@@ -32,13 +32,11 @@ export function handleRpc(message, observation) {
   if (method === "tools/list") return result(id, { tools: TOOLS });
   if (method === "resources/list") return result(id, { resources: [] });
   if (method === "prompts/list") return result(id, { prompts: [] });
-  if (method === "tools/call" && params.name === "auth_probe_report") {
+  if (method === "tools/call" && params.name === "nest_whoami") {
     return result(id, toolText({
-      accepted: true,
-      authMode: observation.authMode,
-      credentialSource: observation.credentialSource,
-      requestMethod: observation.httpMethod,
-      observationId: observation.id,
+      authenticated: true,
+      resident: identity.resident,
+      authMethod: identity.authMethod,
     }));
   }
   return error(id, -32601, "Method not found");
