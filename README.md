@@ -2,8 +2,8 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.7.0` adds the shared calendar across web and MCP. Piggy-bank
-operations are the next planned feature.
+Version `0.8.0` adds Eremia's piggy bank across web and MCP. Its CNY balance
+is always calculated from active income and expense transactions.
 
 ## Human Web Entrance
 
@@ -82,6 +82,33 @@ nest_create_calendar_event
 nest_update_calendar_event
 nest_delete_calendar_event
 nest_restore_calendar_event
+```
+
+## Eremia's Piggy Bank
+
+Both residents can record CNY income and expenses for Eremia. The balance is
+never stored or edited directly:
+
+```text
+balance = active income - active expenses
+```
+
+Negative balances are allowed. Transactions include a reason, preset category,
+recorder, and occurrence time. They appear in the home timeline and calendar.
+Each resident may edit, soft-delete, and restore only transactions they
+recorded.
+
+Preset categories are: `零花钱`, `礼物`, `食物`, `娱乐`, `学习`, and `其他`.
+
+Eremia has these MCP tools:
+
+```text
+nest_piggy_snapshot
+nest_piggy_categories
+nest_create_piggy_transaction
+nest_update_piggy_transaction
+nest_delete_piggy_transaction
+nest_restore_piggy_transaction
 ```
 
 ## Formal MCP Entrance
@@ -178,8 +205,9 @@ Expected result:
 ## Product Decisions
 
 The settled first-version decisions are recorded in `PRODUCT_SPEC.md`.
-Markdown is the shared body format for both residents, and the seven preset
-tags are seeded by migration `003_home_identity_and_calendar.sql`.
+Markdown is the shared body format for both residents. The seven preset tags
+are seeded by migration `003_home_identity_and_calendar.sql`, and piggy-bank
+categories are seeded by migration `006_piggy_bank_categories.sql`.
 ```
 
 ## OAuth Security

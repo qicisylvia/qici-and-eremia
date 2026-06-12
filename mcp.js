@@ -23,6 +23,15 @@ import {
   restoreCalendarEvent,
   updateCalendarEvent,
 } from "./calendar.js";
+import {
+  createPiggyTransaction,
+  deletePiggyTransaction,
+  getPiggyTransaction,
+  listPiggyCategories,
+  piggySnapshot,
+  restorePiggyTransaction,
+  updatePiggyTransaction,
+} from "./piggy.js";
 
 const TOOLS = [
   {
@@ -237,6 +246,65 @@ const TOOLS = [
       required: ["id"],
     },
   },
+  {
+    name: "nest_piggy_snapshot",
+    description: "Read Eremia's calculated CNY balance, totals, and recent transactions.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "nest_piggy_categories",
+    description: "List the preset categories available for piggy-bank transactions.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "nest_create_piggy_transaction",
+    description: "Record income or expense in Eremia's piggy bank.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        direction: { type: "string", enum: ["income", "expense"] },
+        amount: { type: "number", exclusiveMinimum: 0, description: "CNY amount with at most two decimals." },
+        reason: { type: "string" },
+        category: { type: "string" },
+        occurred_at: { type: "string", description: "Optional ISO date/time." },
+      },
+      required: ["direction", "amount", "reason", "category"],
+    },
+  },
+  {
+    name: "nest_update_piggy_transaction",
+    description: "Update one of Eremia's own piggy-bank transactions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        direction: { type: "string", enum: ["income", "expense"] },
+        amount: { type: "number", exclusiveMinimum: 0 },
+        reason: { type: "string" },
+        category: { type: "string" },
+        occurred_at: { type: "string" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "nest_delete_piggy_transaction",
+    description: "Soft-delete one of Eremia's own piggy-bank transactions.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+    },
+  },
+  {
+    name: "nest_restore_piggy_transaction",
+    description: "Restore one of Eremia's own soft-deleted piggy-bank transactions.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+    },
+  },
 ];
 
 function result(id, value) {
@@ -320,6 +388,27 @@ function callTool(name, args, identity, db) {
   }
   if (name === "nest_delete_calendar_event") return deleteCalendarEvent(db, identity.memberId, args.id);
   if (name === "nest_restore_calendar_event") return restoreCalendarEvent(db, identity.memberId, args.id);
+  if (name === "nest_piggy_snapshot") return piggySnapshot(db);
+  if (name === "nest_piggy_categories") return listPiggyCategories(db);
+  if (name === "nest_create_piggy_transaction") {
+    return createPiggyTransaction(db, identity.memberId, {
+      direction: args.direction, amount: args.amount, reason: args.reason,
+      category: args.category, occurredAt: args.occurred_at,
+    });
+  }
+  if (name === "nest_update_piggy_transaction") {
+    const existing = getPiggyTransaction(db, args.id, true);
+    if (!existing) throw new Error("Piggy-bank transaction not found");
+    return updatePiggyTransaction(db, identity.memberId, args.id, {
+      direction: args.direction ?? existing.direction,
+      amount: args.amount ?? existing.amountYuan,
+      reason: args.reason ?? existing.reason,
+      category: args.category ?? existing.category,
+      occurredAt: args.occurred_at ?? existing.occurredAt,
+    });
+  }
+  if (name === "nest_delete_piggy_transaction") return deletePiggyTransaction(db, identity.memberId, args.id);
+  if (name === "nest_restore_piggy_transaction") return restorePiggyTransaction(db, identity.memberId, args.id);
   throw new Error("Unknown tool");
 }
 
@@ -329,7 +418,7 @@ export function handleRpc(message, identity, db) {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest", version: "0.7.0" },
+      serverInfo: { name: "shared-nest", version: "0.8.0" },
     });
   }
   if (method === "notifications/initialized") return null;

@@ -38,9 +38,21 @@ import {
   contentListPage,
   homePage,
   loginPage,
+  piggyFormPage,
+  piggyPage,
   trashPage,
 } from "./html.js";
 import { handleRpc } from "./mcp.js";
+import {
+  createPiggyTransaction,
+  deletePiggyTransaction,
+  getPiggyTransaction,
+  listPiggyCategories,
+  listPiggyTransactions,
+  piggySnapshot,
+  restorePiggyTransaction,
+  updatePiggyTransaction,
+} from "./piggy.js";
 import {
   approveAuthorization,
   exchangeAuthorizationCode,
@@ -258,6 +270,7 @@ export function createServer(config) {
         listContent(db, { deletedOnly: true }),
         identity,
         deletedEvents,
+        listPiggyTransactions(db, { deletedOnly: true }),
       ));
     }
 
@@ -377,6 +390,103 @@ export function createServer(config) {
       if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
       try {
         restoreCalendarEvent(db, identity.memberId, eventRestoreMatch[1]);
+        return redirect(res, "/trash");
+      } catch (error) {
+        return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
+    }
+
+    if (req.method === "GET" && url.pathname === "/piggy") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      return sendHtml(res, 200, piggyPage(piggySnapshot(db), identity));
+    }
+
+    if (req.method === "GET" && url.pathname === "/piggy/new") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      return sendHtml(res, 200, piggyFormPage(listPiggyCategories(db), identity));
+    }
+
+    if (req.method === "POST" && url.pathname === "/piggy") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        createPiggyTransaction(db, identity.memberId, {
+          direction: form.get("direction"), amount: form.get("amount"), reason: form.get("reason"),
+          category: form.get("category"), occurredAt: form.get("occurredAt"),
+        });
+        return redirect(res, "/piggy");
+      } catch (error) {
+        identity.csrfToken = csrfFormToken(req);
+        return sendHtml(res, 400, piggyFormPage(listPiggyCategories(db), identity, {
+          direction: form.get("direction"), amountYuan: form.get("amount"), reason: form.get("reason"),
+          category: form.get("category"), occurredAt: form.get("occurredAt"),
+        }, error.message));
+      }
+    }
+
+    const piggyEditMatch = url.pathname.match(/^\/piggy\/(\d+)\/edit$/);
+    if (req.method === "GET" && piggyEditMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      const transaction = getPiggyTransaction(db, piggyEditMatch[1], true);
+      if (!transaction) return sendJson(res, 404, { error: "Not found" });
+      if (transaction.recordedBy.id !== identity.memberId) return sendJson(res, 403, { error: "Forbidden" });
+      if (transaction.deletedAt) return sendJson(res, 400, { error: "Restore deleted transaction before editing" });
+      return sendHtml(res, 200, piggyFormPage(listPiggyCategories(db), identity, transaction));
+    }
+
+    if (req.method === "POST" && piggyEditMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      const transaction = getPiggyTransaction(db, piggyEditMatch[1], true);
+      if (!transaction) return sendJson(res, 404, { error: "Not found" });
+      try {
+        updatePiggyTransaction(db, identity.memberId, transaction.id, {
+          direction: form.get("direction"), amount: form.get("amount"), reason: form.get("reason"),
+          category: form.get("category"), occurredAt: form.get("occurredAt"),
+        });
+        return redirect(res, "/piggy");
+      } catch (error) {
+        identity.csrfToken = csrfFormToken(req);
+        return sendHtml(res, error.message.includes("your own") ? 403 : 400,
+          piggyFormPage(listPiggyCategories(db), identity, {
+            ...transaction, direction: form.get("direction"), amountYuan: form.get("amount"),
+            reason: form.get("reason"), category: form.get("category"), occurredAt: form.get("occurredAt"),
+          }, error.message));
+      }
+    }
+
+    const piggyDeleteMatch = url.pathname.match(/^\/piggy\/(\d+)\/delete$/);
+    if (req.method === "POST" && piggyDeleteMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        deletePiggyTransaction(db, identity.memberId, piggyDeleteMatch[1]);
+        return redirect(res, "/piggy");
+      } catch (error) {
+        return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
+    }
+
+    const piggyRestoreMatch = url.pathname.match(/^\/piggy\/(\d+)\/restore$/);
+    if (req.method === "POST" && piggyRestoreMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        restorePiggyTransaction(db, identity.memberId, piggyRestoreMatch[1]);
         return redirect(res, "/trash");
       } catch (error) {
         return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });

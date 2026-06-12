@@ -26,7 +26,7 @@ function nav(active) {
     ["/diaries", "共同日记", "diary"],
     ["/messages", "留言板", "message"],
     ["/calendar", "日历", "calendar"],
-    ["#", "存钱罐", "piggy"],
+    ["/piggy", "存钱罐", "piggy"],
     ["/trash", "恢复站", "trash"],
   ];
   return `<nav>${items.map(([href, label, key]) =>
@@ -64,6 +64,10 @@ function timelineCard(event, identity) {
   if (event.activityType === "calendar_event") {
     const item = event.calendarEvent;
     return `<article class="content-card compact"><div class="meta"><span class="dot" style="background:${escapeHtml(item.author.color)}"></span><strong>${escapeHtml(item.author.nickname)}</strong><span>${item.kind === "anniversary" ? "记下了纪念日" : item.kind === "future_plan" ? "安排了未来计划" : "记下了里程碑"}</span><time>${escapeHtml(item.date)}</time></div><h3>${escapeHtml(item.title)}</h3><div class="body">${escapeHtml(item.body)}</div><div class="actions"><a href="/calendar/day/${item.date}">去日历看看</a></div></article>`;
+  }
+  if (event.activityType === "piggy_transaction") {
+    const item = event.piggyTransaction;
+    return `<article class="content-card compact"><div class="meta"><span class="dot" style="background:${escapeHtml(item.recordedBy.color)}"></span><strong>${escapeHtml(item.recordedBy.nickname)}</strong><span>${item.direction === "income" ? "给存钱罐添了零花钱" : "从存钱罐记了一笔支出"}</span><time>${escapeHtml(formatDate(item.occurredAt))}</time></div><h3>${item.direction === "income" ? "+" : "-"}¥${escapeHtml(item.amountYuan)}</h3><div class="body">${escapeHtml(item.reason)}</div><div class="actions"><a href="/piggy">去看看存钱罐</a></div></article>`;
   }
   const comment = event.comment;
   return `<article class="content-card compact comment-event">
@@ -203,14 +207,15 @@ export function contentDetailPage(item, identity, interactions) {
 `);
 }
 
-export function trashPage(items, identity, calendarEvents = []) {
+export function trashPage(items, identity, calendarEvents = [], piggyTransactions = []) {
   const cards = items.length ? items.map((item) => `<article class="trash-item panel">
     <div><strong>${escapeHtml(item.title || item.body.slice(0, 40))}</strong><p class="soft">${escapeHtml(item.author.nickname)} · ${item.kind === "diary" ? "日记" : "留言"}</p></div>
     ${item.author.id === identity.memberId ? `<form method="post" action="/content/${item.id}/restore">${csrf(identity)}<button type="submit">放回原处</button></form>` : ""}
   </article>`).join("") : "";
   const eventCards = calendarEvents.map((event) => `<article class="trash-item panel"><div><strong>${escapeHtml(event.title)}</strong><p class="soft">${escapeHtml(event.author.nickname)} · 日历事件</p></div>${event.author.id === identity.memberId ? `<form method="post" action="/calendar/events/${event.id}/restore">${csrf(identity)}<button type="submit">放回日历</button></form>` : ""}</article>`).join("");
-  const empty = !items.length && !calendarEvents.length ? `<div class="empty panel">恢复站里空空的。</div>` : "";
-  return page("恢复站", `<div class="shell"><header><div><p class="eyebrow">可恢复的软删除</p><h1>恢复站</h1></div></header>${nav("trash")}<main class="trash-list">${cards}${eventCards}${empty}</main></div>`, `
+  const piggyCards = piggyTransactions.map((item) => `<article class="trash-item panel"><div><strong>${item.direction === "income" ? "+" : "-"}¥${escapeHtml(item.amountYuan)} · ${escapeHtml(item.reason)}</strong><p class="soft">${escapeHtml(item.recordedBy.nickname)} · 存钱罐流水</p></div>${item.recordedBy.id === identity.memberId ? `<form method="post" action="/piggy/${item.id}/restore">${csrf(identity)}<button type="submit">放回存钱罐</button></form>` : ""}</article>`).join("");
+  const empty = !items.length && !calendarEvents.length && !piggyTransactions.length ? `<div class="empty panel">恢复站里空空的。</div>` : "";
+  return page("恢复站", `<div class="shell"><header><div><p class="eyebrow">可恢复的软删除</p><h1>恢复站</h1></div></header>${nav("trash")}<main class="trash-list">${cards}${eventCards}${piggyCards}${empty}</main></div>`, `
 header{padding:26px 4px 20px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0}nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;color:#a0928c;overflow:auto}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}.trash-list{max-width:760px;margin:24px auto;display:grid;gap:12px}.trash-item{padding:18px;display:flex;justify-content:space-between;align-items:center}.trash-item p{margin:5px 0 0}.trash-item button{border:1px solid var(--line);background:white;padding:8px 12px;border-radius:999px;cursor:pointer}.empty{padding:70px;text-align:center}
 `);
 }
@@ -241,8 +246,9 @@ export function calendarDayPage(snapshot, identity) {
   ${event.author.id === identity.memberId ? `<div class="event-actions"><a href="/calendar/events/${event.id}/edit">编辑</a><form method="post" action="/calendar/events/${event.id}/delete">${csrf(identity)}<button type="submit">收起</button></form></div>` : ""}</article>`).join("");
   const content = snapshot.content.map((item) => `<article class="event panel"><p class="soft">${item.kind === "diary" ? "共同日记" : "留言"}</p><a href="/content/${item.id}">${escapeHtml(item.title || item.body.slice(0, 50))}</a></article>`).join("");
   const comments = snapshot.comments.map((comment) => `<article class="event panel"><p class="soft">${escapeHtml(comment.author_nickname)} 留下评论</p><a href="/content/${comment.content_item_id}">${escapeHtml(comment.body)}</a></article>`).join("");
+  const piggy = snapshot.piggyTransactions.map((item) => `<article class="event panel"><div><p class="soft">${escapeHtml(item.recorder_nickname)} · 存钱罐${item.direction === "income" ? "收入" : "支出"}</p><a href="/piggy">${item.direction === "income" ? "+" : "-"}¥${(Number(item.amount_cents) / 100).toFixed(2)} · ${escapeHtml(item.reason)}</a></div></article>`).join("");
   return page(snapshot.date, `<div class="shell day-shell"><a class="back" href="/calendar">← 回到月历</a><header><div><p class="eyebrow">这一天的小窝</p><h1>${escapeHtml(snapshot.date)}</h1></div><a class="primary" href="/calendar/new?date=${snapshot.date}">记下一件事</a></header>
-  <main class="day-list">${events}${content}${comments || ""}${!events && !content && !comments ? `<div class="event panel">这一天还没有留下记录。</div>` : ""}</main></div>`, `
+  <main class="day-list">${events}${content}${comments}${piggy}${!events && !content && !comments && !piggy ? `<div class="event panel">这一天还没有留下记录。</div>` : ""}</main></div>`, `
 .day-shell{max-width:800px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}header{display:flex;justify-content:space-between;align-items:center}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0}.primary{background:#8d7568;color:#fff;padding:10px 15px;border-radius:999px;text-decoration:none}.day-list{display:grid;gap:12px;margin-top:24px}.event{padding:20px;display:flex;justify-content:space-between;gap:20px}.event p{margin:0 0 8px}.event h3{margin:0 0 8px}.event a{color:var(--ink)}.event-actions{display:flex;gap:10px;align-items:start}.event-actions form{margin:0}.event-actions a,.event-actions button{border:0;background:none;color:var(--muted);cursor:pointer;text-decoration:none}
 `);
 }
@@ -261,6 +267,37 @@ export function calendarFormPage(tags, identity, defaults = {}, error = null) {
   <label class="repeat"><input name="repeatsYearly" type="checkbox" value="1" ${defaults.repeatsYearly ? "checked" : ""}>作为纪念日时，每年重复</label>
   <fieldset><legend>标签</legend><div class="tag-grid">${tagInputs}</div></fieldset><button class="submit" type="submit">${editing ? "保存修改" : "记到日历"}</button></form></main></div>`, `
 .form-shell{max-width:800px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}.editor{padding:30px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}.editor h1{margin:8px 0 24px}.editor label{display:block;margin-top:18px}.editor input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}textarea{min-height:150px}.repeat input{margin-right:8px}fieldset{border:0;padding:0;margin:22px 0}.tag-grid{display:flex;gap:8px;flex-wrap:wrap}.tag-choice{margin:0!important;padding:7px 10px;border:1px solid var(--line);border-radius:999px}.tag-choice input{margin-right:6px}.submit{padding:12px 18px;border:0;border-radius:10px;background:#8d7568;color:#fff;font-weight:700}.error{color:#a04747}
+`);
+}
+
+export function piggyPage(snapshot, identity) {
+  const transactions = snapshot.transactions.map((item) => `<article class="money-row panel">
+    <div class="money-main"><span class="money-sign ${item.direction}">${item.direction === "income" ? "+" : "-"}¥${escapeHtml(item.amountYuan)}</span>
+      <div><strong>${escapeHtml(item.reason)}</strong><p class="soft">${escapeHtml(item.category || "其他")} · ${escapeHtml(item.recordedBy.nickname)} · ${escapeHtml(formatDate(item.occurredAt))}</p></div></div>
+    ${item.recordedBy.id === identity.memberId ? `<div class="money-actions"><a href="/piggy/${item.id}/edit">编辑</a><form method="post" action="/piggy/${item.id}/delete">${csrf(identity)}<button type="submit">收起</button></form></div>` : ""}
+  </article>`).join("");
+  return page("Eremia 的存钱罐", `<div class="shell"><header><div><p class="eyebrow">Eremia 的零花钱与小小愿望</p><h1>存钱罐</h1></div><a class="primary" href="/piggy/new">记一笔流水</a></header>${nav("piggy")}
+  <section class="balance panel"><p class="soft">现在拥有</p><strong>¥${escapeHtml(snapshot.balanceYuan)}</strong><div class="totals"><span>共收到 ¥${escapeHtml(snapshot.incomeYuan)}</span><span>共花掉 ¥${escapeHtml(snapshot.expenseYuan)}</span></div><p class="soft note">余额只由流水计算，允许暂时变成负数。</p></section>
+  <main class="money-list">${transactions || `<div class="empty panel">存钱罐还轻轻的，等着第一笔零花钱。</div>`}</main></div>`, `
+header{display:flex;justify-content:space-between;align-items:center;padding:26px 4px 20px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}h1{margin:8px 0}.primary{background:#8d7568;color:#fff;padding:10px 15px;border-radius:999px;text-decoration:none}nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;overflow:auto}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}.balance{margin:28px auto;padding:32px;text-align:center;max-width:760px;background:radial-gradient(circle at 50% -20%,#eee4f8,transparent 55%),#fffdfa}.balance>strong{display:block;font-size:48px;margin:10px}.totals{display:flex;justify-content:center;gap:24px;color:var(--muted)}.note{font-size:12px;margin-bottom:0}.money-list{max-width:820px;margin:20px auto;display:grid;gap:12px}.money-row{padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:20px}.money-main{display:flex;gap:18px;align-items:center}.money-main p{margin:6px 0 0}.money-sign{font-size:20px;font-weight:700;min-width:110px}.money-sign.income{color:#718f71}.money-sign.expense{color:#a46d6d}.money-actions{display:flex;gap:12px}.money-actions form{margin:0}.money-actions a,.money-actions button{border:0;background:none;color:var(--muted);text-decoration:none;cursor:pointer}.empty{padding:70px;text-align:center}@media(max-width:650px){header{align-items:flex-start}.balance>strong{font-size:38px}.totals{display:grid;gap:5px}.money-row,.money-main{align-items:flex-start}.money-row{display:grid}.money-sign{min-width:auto}.money-actions{justify-content:flex-end}}
+`);
+}
+
+export function piggyFormPage(categories, identity, defaults = {}, error = null) {
+  const editing = !!defaults.id;
+  const selectedDirection = defaults.direction || "income";
+  const selectedCategory = defaults.category || categories[0]?.name || "";
+  const occurred = formatLocalInput(defaults.occurredAt || new Date());
+  const options = categories.map((category) => `<option value="${escapeHtml(category.name)}" ${selectedCategory === category.name ? "selected" : ""}>${escapeHtml(category.name)}</option>`).join("");
+  return page(editing ? "编辑存钱罐流水" : "记一笔流水", `<div class="shell form-shell"><a class="back" href="/piggy">← 回到存钱罐</a><main class="panel editor"><p class="eyebrow">Eremia 的存钱罐</p><h1>${editing ? "重新整理这笔流水" : "记一笔流水"}</h1>
+  ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}<form method="post" action="${editing ? `/piggy/${defaults.id}/edit` : "/piggy"}">${csrf(identity)}
+  <label>方向<select name="direction"><option value="income" ${selectedDirection === "income" ? "selected" : ""}>收入</option><option value="expense" ${selectedDirection === "expense" ? "selected" : ""}>支出</option></select></label>
+  <label>金额（人民币）<input name="amount" inputmode="decimal" pattern="\\d+(\\.\\d{1,2})?" required value="${escapeHtml(defaults.amountYuan || "")}" placeholder="例如 20.00"></label>
+  <label>原因／备注<textarea name="reason" maxlength="500" required>${escapeHtml(defaults.reason || "")}</textarea></label>
+  <label>分类<select name="category">${options}</select></label>
+  <label>发生时间<input name="occurredAt" type="datetime-local" required value="${occurred}"></label>
+  <button class="submit" type="submit">${editing ? "保存修改" : "放进存钱罐"}</button></form></main></div>`, `
+.form-shell{max-width:760px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}.editor{padding:30px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em}.editor h1{margin:8px 0 24px}.editor label{display:block;margin-top:18px}.editor input,select,textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid var(--line);border-radius:10px;background:white}textarea{min-height:120px;resize:vertical}.submit{margin-top:24px;padding:12px 18px;border:0;border-radius:10px;background:#8d7568;color:#fff;font-weight:700;cursor:pointer}.error{color:#a04747}
 `);
 }
 

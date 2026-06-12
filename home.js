@@ -1,5 +1,6 @@
 import { listContent } from "./content.js";
 import { listCalendarEvents } from "./calendar.js";
+import { listPiggyTransactions, piggySnapshot } from "./piggy.js";
 
 export function homeSnapshot(db) {
   const residents = db.prepare(`
@@ -17,7 +18,8 @@ export function homeSnapshot(db) {
       (SELECT COUNT(*) FROM content_items WHERE deleted_at IS NULL AND kind = 'diary') AS diaries,
       (SELECT COUNT(*) FROM content_items WHERE deleted_at IS NULL AND kind = 'message') AS messages,
       (SELECT COUNT(*) FROM comments WHERE deleted_at IS NULL) AS comments,
-      (SELECT COUNT(*) FROM calendar_events WHERE deleted_at IS NULL) AS calendar_events
+      (SELECT COUNT(*) FROM calendar_events WHERE deleted_at IS NULL) AS calendar_events,
+      (SELECT COUNT(*) FROM piggy_bank_transactions WHERE deleted_at IS NULL) AS piggy_transactions
   `).get();
   const contentEvents = listContent(db, { limit: 30 }).map((item) => ({
     activityType: "content",
@@ -52,8 +54,13 @@ export function homeSnapshot(db) {
     eventAt: `${event.date}T00:00:00+08:00`,
     calendarEvent: event,
   }));
-  const timeline = [...contentEvents, ...commentEvents, ...calendarEvents]
+  const piggyEvents = listPiggyTransactions(db, { limit: 30 }).map((transaction) => ({
+    activityType: "piggy_transaction",
+    eventAt: transaction.occurredAt,
+    piggyTransaction: transaction,
+  }));
+  const timeline = [...contentEvents, ...commentEvents, ...calendarEvents, ...piggyEvents]
     .sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt))
     .slice(0, 30);
-  return { residents, tags, counts, timeline };
+  return { residents, tags, counts, timeline, piggy: piggySnapshot(db) };
 }

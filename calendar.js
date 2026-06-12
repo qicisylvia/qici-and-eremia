@@ -187,7 +187,14 @@ export function daySnapshot(db, date) {
   const events = listCalendarEvents(db).filter((event) =>
     event.date === day || (event.repeatsYearly && event.date.slice(5) === day.slice(5))
   );
-  return { date: day, content, comments, events };
+  const piggyTransactions = db.prepare(`
+    SELECT p.id, p.direction, p.amount_cents, p.reason, p.occurred_at,
+           m.nickname AS recorder_nickname
+    FROM piggy_bank_transactions p JOIN members m ON m.id = p.recorded_by_id
+    WHERE p.deleted_at IS NULL AND substr(p.occurred_at, 1, 10) = ?
+    ORDER BY p.occurred_at
+  `).all(day);
+  return { date: day, content, comments, events, piggyTransactions };
 }
 
 export function monthSnapshot(db, month) {
@@ -205,6 +212,10 @@ export function monthSnapshot(db, month) {
   db.prepare(`
     SELECT substr(created_at, 1, 10) AS day FROM comments
     WHERE deleted_at IS NULL AND substr(created_at, 1, 10) BETWEEN ? AND ?
+  `).all(first, last).forEach((row) => add(row.day));
+  db.prepare(`
+    SELECT substr(occurred_at, 1, 10) AS day FROM piggy_bank_transactions
+    WHERE deleted_at IS NULL AND substr(occurred_at, 1, 10) BETWEEN ? AND ?
   `).all(first, last).forEach((row) => add(row.day));
   listCalendarEvents(db).forEach((event) => {
     const day = event.repeatsYearly ? `${month}-${event.date.slice(8, 10)}` : event.date;
