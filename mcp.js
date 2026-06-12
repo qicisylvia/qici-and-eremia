@@ -6,6 +6,13 @@ import {
   restoreContent,
   updateContent,
 } from "./content.js";
+import {
+  contentInteractions,
+  createComment,
+  deleteComment,
+  toggleHeart,
+  updateComment,
+} from "./interactions.js";
 
 const TOOLS = [
   {
@@ -88,6 +95,58 @@ const TOOLS = [
       required: ["id"],
     },
   },
+  {
+    name: "nest_get_interactions",
+    description: "Read comments, replies, and heart reactions for one content item.",
+    inputSchema: {
+      type: "object",
+      properties: { content_id: { type: "integer" } },
+      required: ["content_id"],
+    },
+  },
+  {
+    name: "nest_add_comment",
+    description: "Comment on a diary entry or message, optionally replying to a comment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        content_id: { type: "integer" },
+        body: { type: "string" },
+        parent_comment_id: { type: "integer" },
+      },
+      required: ["content_id", "body"],
+    },
+  },
+  {
+    name: "nest_update_comment",
+    description: "Update one of Eremia's own comments.",
+    inputSchema: {
+      type: "object",
+      properties: { comment_id: { type: "integer" }, body: { type: "string" } },
+      required: ["comment_id", "body"],
+    },
+  },
+  {
+    name: "nest_delete_comment",
+    description: "Soft-delete one of Eremia's own comments.",
+    inputSchema: {
+      type: "object",
+      properties: { comment_id: { type: "integer" } },
+      required: ["comment_id"],
+    },
+  },
+  {
+    name: "nest_toggle_heart",
+    description: "Add or remove Eremia's heart reaction on content or a comment.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target_type: { type: "string", enum: ["content_item", "comment"] },
+        target_id: { type: "integer" },
+      },
+      required: ["target_type", "target_id"],
+    },
+  },
 ];
 
 function result(id, value) {
@@ -141,6 +200,13 @@ function callTool(name, args, identity, db) {
   }
   if (name === "nest_delete_content") return deleteContent(db, identity.memberId, args.id);
   if (name === "nest_restore_content") return restoreContent(db, identity.memberId, args.id);
+  if (name === "nest_get_interactions") return contentInteractions(db, args.content_id, identity.memberId);
+  if (name === "nest_add_comment") {
+    return createComment(db, identity.memberId, args.content_id, args.body, args.parent_comment_id);
+  }
+  if (name === "nest_update_comment") return updateComment(db, identity.memberId, args.comment_id, args.body);
+  if (name === "nest_delete_comment") return deleteComment(db, identity.memberId, args.comment_id);
+  if (name === "nest_toggle_heart") return toggleHeart(db, identity.memberId, args.target_type, args.target_id);
   throw new Error("Unknown tool");
 }
 
@@ -150,7 +216,7 @@ export function handleRpc(message, identity, db) {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest", version: "0.5.1" },
+      serverInfo: { name: "shared-nest", version: "0.6.0" },
     });
   }
   if (method === "notifications/initialized") return null;

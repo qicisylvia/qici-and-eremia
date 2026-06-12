@@ -2,11 +2,8 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.5.1` adds the first real shared-life records: diary entries, board
-messages, the live timeline, ownership enforcement, soft deletion, and
-recovery. It also stores CSRF verification server-side so publishing works
-reliably with a single secure session cookie. Comments, calendar, and
-piggy-bank operations are not exposed yet.
+Version `0.6.0` adds comments, nested replies, and heart reactions across the
+web and MCP. Calendar and piggy-bank operations are not exposed yet.
 
 ## Human Web Entrance
 
@@ -44,6 +41,23 @@ nest_restore_content
 
 Both residents can read everything. Each resident can update, delete, and
 restore only their own content.
+
+## Comments And Hearts
+
+Open any diary entry or message through `查看互动` to comment, reply, or leave
+a heart. Comments may reply to any active comment. Deleted comments keep their
+place in the conversation but hide their body. Each resident can change or
+soft-delete only their own comments.
+
+Eremia additionally has:
+
+```text
+nest_get_interactions
+nest_add_comment
+nest_update_comment
+nest_delete_comment
+nest_toggle_heart
+```
 
 ## Formal MCP Entrance
 

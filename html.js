@@ -47,15 +47,26 @@ function contentCard(item, identity, compact = false) {
     : "";
   const tags = item.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("");
   const actions = item.author.id === identity.memberId
-    ? `<div class="actions"><a href="/content/${item.id}/edit">编辑</a>
+    ? `<div class="actions"><a href="/content/${item.id}">查看互动</a><a href="/content/${item.id}/edit">编辑</a>
        <form method="post" action="/content/${item.id}/delete">${csrf(identity)}<button type="submit">收进恢复站</button></form></div>`
-    : "";
+    : `<div class="actions"><a href="/content/${item.id}">查看互动</a></div>`;
   return `<article class="content-card ${compact ? "compact" : ""}">
     <div class="meta"><span class="dot" style="background:${escapeHtml(item.author.color)}"></span>
       <strong>${escapeHtml(item.author.nickname)}</strong><span>${kindLabel}</span><time>${escapeHtml(formatDate(item.occurredAt))}</time>
       ${item.isPinned ? "<span>置顶</span>" : ""}${item.mood ? `<span>${escapeHtml(item.mood)}</span>` : ""}</div>
     ${title}<div class="body">${escapeHtml(item.body)}</div>
     ${tags ? `<div class="tags">${tags}</div>` : ""}${actions}
+  </article>`;
+}
+
+function timelineCard(event, identity) {
+  if (event.activityType === "content") return contentCard(event.item, identity, true);
+  const comment = event.comment;
+  return `<article class="content-card compact comment-event">
+    <div class="meta"><span class="dot" style="background:${escapeHtml(comment.authorColor)}"></span>
+    <strong>${escapeHtml(comment.authorNickname)}</strong><span>${comment.isReply ? "回复了一条评论" : "留下了评论"}</span><time>${escapeHtml(formatDate(event.eventAt))}</time></div>
+    <div class="body">${escapeHtml(comment.body)}</div>
+    <div class="actions"><a href="/content/${comment.contentId}">去看看${comment.contentKind === "diary" && comment.contentTitle ? `《${escapeHtml(comment.contentTitle)}》` : "这条留言"}</a></div>
   </article>`;
 }
 
@@ -100,7 +111,7 @@ export function homePage(snapshot, identity) {
   ).join("");
   const total = snapshot.timeline.length;
   const timeline = snapshot.timeline.length
-    ? snapshot.timeline.map((item) => contentCard(item, identity, true)).join("")
+    ? snapshot.timeline.map((event) => timelineCard(event, identity)).join("")
     : `<div class="empty"><p>屋里已经亮灯了。</p><p class="soft">下一步，我们会从这里写下第一篇共同日记和第一条留言。</p></div>`;
   return page("栖瓷和 Eremia 的小窝", `<div class="shell">
     <header><div><p class="eyebrow">栖瓷和 Eremia 的小窝</p><h1>晚上好，${escapeHtml(identity.nickname)}。</h1></div>
@@ -158,8 +169,18 @@ export function contentFormPage(kind, tags, identity, item = null, error = null)
 `);
 }
 
-export function contentDetailPage(item, identity) {
+export function contentDetailPage(item, identity, interactions) {
   const back = item.kind === "diary" ? "/diaries" : "/messages";
+  const comments = interactions.comments.map((comment) => `<article class="comment ${comment.parentCommentId ? "reply" : ""}">
+    <div class="meta"><span class="dot" style="background:${escapeHtml(comment.author.color)}"></span><strong>${escapeHtml(comment.author.nickname)}</strong><time>${escapeHtml(formatDate(comment.createdAt))}</time></div>
+    <p>${comment.deletedAt ? "这条评论已经收起来了。" : escapeHtml(comment.body)}</p>
+    ${comment.deletedAt ? "" : `<div class="comment-actions">
+      <form method="post" action="/reactions/comment/${comment.id}/heart">${csrf(identity)}<input type="hidden" name="returnTo" value="/content/${item.id}"><button type="submit">${comment.heart.reactedByActor ? "♥" : "♡"} ${comment.heart.count || ""}</button></form>
+      <a href="/content/${item.id}?replyTo=${comment.id}">回复</a>
+      ${comment.author.id === identity.memberId ? `<form method="post" action="/comments/${comment.id}/delete">${csrf(identity)}<button type="submit">收起</button></form>` : ""}
+    </div>`}
+  </article>`).join("");
+  const replyTo = interactions.replyTo;
   return page(item.title || "留言", `<div class="shell detail-shell"><a class="back" href="${back}">← 回去</a>
   <main class="panel detail"><div class="meta"><span class="dot" style="background:${escapeHtml(item.author.color)}"></span>
   <strong>${escapeHtml(item.author.nickname)}</strong><time>${escapeHtml(formatDate(item.occurredAt))}</time></div>
@@ -167,8 +188,14 @@ export function contentDetailPage(item, identity) {
   <div class="tags">${item.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}</div>
   ${item.author.id === identity.memberId ? `<div class="actions"><a href="/content/${item.id}/edit">编辑</a>
   <form method="post" action="/content/${item.id}/delete">${csrf(identity)}<button type="submit">收进恢复站</button></form></div>` : ""}
-  </main></div>`, `
+  <form class="content-heart" method="post" action="/reactions/content_item/${item.id}/heart">${csrf(identity)}<input type="hidden" name="returnTo" value="/content/${item.id}"><button type="submit">${interactions.heart.reactedByActor ? "♥" : "♡"} ${interactions.heart.count || "喜欢"}</button></form>
+  </main><section class="comments panel"><h2>评论</h2>${comments || `<p class="soft">还没有评论，先留一句吧。</p>`}
+  <form class="comment-form" method="post" action="/content/${item.id}/comments">${csrf(identity)}
+    ${replyTo ? `<input type="hidden" name="parentCommentId" value="${replyTo.id}"><p class="soft">回复 ${escapeHtml(replyTo.author.nickname)}：${escapeHtml(replyTo.body || "")}</p>` : ""}
+    <textarea name="body" maxlength="10000" required placeholder="写下想回应的话"></textarea><button type="submit">留下评论</button>
+  </form></section></div>`, `
 .detail-shell{max-width:820px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}.detail{padding:34px}.detail h1{margin:22px 0}.meta{display:flex;gap:9px;align-items:center;color:var(--muted);font-size:13px}.meta .dot{width:9px;height:9px;border-radius:50%}.body{white-space:pre-wrap;line-height:1.9;font-size:16px}.tags{display:flex;gap:7px;flex-wrap:wrap;margin-top:24px}.tag{padding:5px 9px;border-radius:999px;background:#f1eae4;font-size:12px}.actions{display:flex;gap:14px;margin-top:26px}.actions form{margin:0}.actions a,.actions button{border:0;background:none;color:var(--muted);padding:0;text-decoration:none;cursor:pointer}
+.content-heart{margin-top:20px}.content-heart button,.comment-actions button{border:1px solid var(--line);background:white;border-radius:999px;padding:6px 10px;color:#9b6868;cursor:pointer}.comments{padding:28px;margin-top:18px}.comments h2{margin-top:0}.comment{padding:16px 0;border-top:1px solid var(--line)}.comment.reply{margin-left:30px;padding-left:14px;border-left:2px solid #eadfd7}.comment p{white-space:pre-wrap;line-height:1.7}.comment-actions{display:flex;gap:12px;align-items:center;font-size:12px}.comment-actions form{margin:0}.comment-actions a{color:var(--muted);text-decoration:none}.comment-form{margin-top:24px}.comment-form textarea{width:100%;min-height:110px;padding:12px;border:1px solid var(--line);border-radius:12px;resize:vertical}.comment-form button{margin-top:10px;padding:10px 14px;border:0;border-radius:10px;background:#8d7568;color:white;cursor:pointer}
 `);
 }
 

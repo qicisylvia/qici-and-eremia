@@ -13,6 +13,12 @@ import {
 import { listObservations, openDatabase } from "./db.js";
 import { homeSnapshot } from "./home.js";
 import {
+  contentInteractions,
+  createComment,
+  deleteComment,
+  toggleHeart,
+} from "./interactions.js";
+import {
   authorizationPage,
   contentDetailPage,
   contentFormPage,
@@ -242,8 +248,13 @@ export function createServer(config) {
       if (!identity) return redirect(res, "/login");
       identity.csrfToken = csrfFormToken(req);
       const item = getContent(db, contentDetailMatch[1]);
+      const interactions = item ? contentInteractions(db, item.id, identity.memberId) : null;
+      const replyId = url.searchParams.get("replyTo");
+      if (interactions && replyId) {
+        interactions.replyTo = interactions.comments.find((comment) => comment.id === Number(replyId) && !comment.deletedAt) || null;
+      }
       return item
-        ? sendHtml(res, 200, contentDetailPage(item, identity))
+        ? sendHtml(res, 200, contentDetailPage(item, identity, interactions))
         : sendJson(res, 404, { error: "Not found" });
     }
 
@@ -328,6 +339,48 @@ export function createServer(config) {
         return redirect(res, "/trash");
       } catch (error) {
         return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
+    }
+
+    const commentMatch = url.pathname.match(/^\/content\/(\d+)\/comments$/);
+    if (req.method === "POST" && commentMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        createComment(db, identity.memberId, commentMatch[1], form.get("body"), form.get("parentCommentId"));
+        return redirect(res, `/content/${commentMatch[1]}`);
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message });
+      }
+    }
+
+    const commentDeleteMatch = url.pathname.match(/^\/comments\/(\d+)\/delete$/);
+    if (req.method === "POST" && commentDeleteMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        const comment = deleteComment(db, identity.memberId, commentDeleteMatch[1]);
+        return redirect(res, `/content/${comment.contentId}`);
+      } catch (error) {
+        return sendJson(res, error.message.includes("your own") ? 403 : 400, { error: error.message });
+      }
+    }
+
+    const heartMatch = url.pathname.match(/^\/reactions\/(content_item|comment)\/(\d+)\/heart$/);
+    if (req.method === "POST" && heartMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        toggleHeart(db, identity.memberId, heartMatch[1], heartMatch[2]);
+        return redirect(res, form.get("returnTo") || "/");
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message });
       }
     }
 

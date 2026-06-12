@@ -18,5 +18,36 @@ export function homeSnapshot(db) {
       (SELECT COUNT(*) FROM comments WHERE deleted_at IS NULL) AS comments,
       (SELECT COUNT(*) FROM calendar_events WHERE deleted_at IS NULL) AS calendar_events
   `).get();
-  return { residents, tags, counts, timeline: listContent(db, { limit: 30 }) };
+  const contentEvents = listContent(db, { limit: 30 }).map((item) => ({
+    activityType: "content",
+    eventAt: item.occurredAt,
+    item,
+  }));
+  const commentEvents = db.prepare(`
+    SELECT c.id, c.body, c.created_at, c.parent_comment_id, c.content_item_id,
+           m.nickname AS author_nickname, m.representative_color AS author_color,
+           i.kind AS content_kind, i.title AS content_title
+    FROM comments c
+    JOIN members m ON m.id = c.author_id
+    JOIN content_items i ON i.id = c.content_item_id
+    WHERE c.deleted_at IS NULL AND i.deleted_at IS NULL
+    ORDER BY c.created_at DESC LIMIT 30
+  `).all().map((row) => ({
+    activityType: "comment",
+    eventAt: row.created_at,
+    comment: {
+      id: row.id,
+      body: row.body,
+      isReply: !!row.parent_comment_id,
+      contentId: row.content_item_id,
+      contentKind: row.content_kind,
+      contentTitle: row.content_title,
+      authorNickname: row.author_nickname,
+      authorColor: row.author_color,
+    },
+  }));
+  const timeline = [...contentEvents, ...commentEvents]
+    .sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt))
+    .slice(0, 30);
+  return { residents, tags, counts, timeline };
 }
