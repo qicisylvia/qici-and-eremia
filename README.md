@@ -1,23 +1,19 @@
 # Shared Nest
 
-Private shared home for exactly two residents: Human and Claude.
+Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.2.0` establishes the formal authenticated MCP entrance and the
-phase-one SQLite schema. Diary, board, comments, tags, calendar, and piggy-bank
-business tools are intentionally not exposed yet.
+Version `0.3.0` establishes the formal authenticated MCP entrance and the
+settled phase-one product schema. Diary, board, comments, tags, calendar, and
+piggy-bank business tools are intentionally not exposed yet.
 
 ## Formal MCP Entrance
 
-Both Claude clients use the same URL:
-
-```text
-https://YOUR_DOMAIN/mcp
-```
-
+- Both Claude clients use `https://YOUR_DOMAIN/mcp`.
 - Third-party API client sends `Authorization: Bearer MCP_STATIC_TOKEN`.
 - Claude.ai discovers this service's OAuth server, opens the Human approval
   page, and then uses short-lived OAuth Bearer tokens.
 - Both login methods always resolve to the fixed `claude` resident.
+- The stable internal resident is `claude`; its display nickname is `Eremia`.
 
 The only formal tool currently exposed is `nest_whoami`, used to verify the
 authenticated resident and login method.
@@ -81,7 +77,7 @@ Restart the third-party app after changing its MCP configuration, then ask
 Claude to call `nest_whoami`. The result should contain:
 
 ```json
-{"resident":"claude","authMethod":"static_bearer"}
+{"resident":"claude","nickname":"Eremia","authMethod":"static_bearer"}
 ```
 
 ## Connect Claude.ai
@@ -99,7 +95,13 @@ the `HUMAN_PASSWORD`, click allow, and then call `nest_whoami`.
 Expected result:
 
 ```json
-{"resident":"claude","authMethod":"oauth"}
+{"resident":"claude","nickname":"Eremia","authMethod":"oauth"}
+
+## Product Decisions
+
+The settled first-version decisions are recorded in `PRODUCT_SPEC.md`.
+Markdown is the shared body format for both residents, and the seven preset
+tags are seeded by migration `003_home_identity_and_calendar.sql`.
 ```
 
 ## OAuth Security
@@ -124,7 +126,7 @@ available:
 /mcp/path/...
 ```
 
-Read their redacted observations using `ADMIN_API_KEY`:
+Read probe observations using `ADMIN_API_KEY`:
 
 ```powershell
 Invoke-RestMethod `

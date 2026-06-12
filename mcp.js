@@ -24,7 +24,7 @@ export function handleRpc(message, identity) {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest", version: "0.2.0" },
+      serverInfo: { name: "shared-nest", version: "0.3.0" },
     });
   }
   if (method === "notifications/initialized") return null;
@@ -36,6 +36,8 @@ export function handleRpc(message, identity) {
     return result(id, toolText({
       authenticated: true,
       resident: identity.resident,
+      nickname: identity.nickname,
+      representativeColor: identity.representativeColor,
       authMethod: identity.authMethod,
     }));
   }

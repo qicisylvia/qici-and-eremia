@@ -69,12 +69,25 @@ function authenticateMcp(db, config, req) {
   const token = bearerToken(req.headers);
   if (!token) return null;
   if (secureEqual(token, config.mcpStaticToken)) {
-    return { resident: "claude", memberId: 2, authMethod: "static_bearer" };
+    return memberIdentity(db, 2, "static_bearer");
   }
   const oauthToken = validateOAuthAccessToken(db, config, token);
   return oauthToken
-    ? { resident: "claude", memberId: oauthToken.member_id, authMethod: "oauth" }
+    ? memberIdentity(db, oauthToken.member_id, "oauth")
     : null;
+}
+
+function memberIdentity(db, memberId, authMethod) {
+  const member = db.prepare(`
+    SELECT id, slug, nickname, representative_color FROM members WHERE id = ?
+  `).get(memberId);
+  return member ? {
+    resident: member.slug,
+    nickname: member.nickname,
+    representativeColor: member.representative_color,
+    memberId: member.id,
+    authMethod,
+  } : null;
 }
 
 async function serveMcp(req, res, identity) {
@@ -244,11 +257,7 @@ export function createServer(config) {
       return sendJson(res, 401, { error: "Unauthorized", authMode }, headers);
     }
 
-    return serveMcp(req, res, {
-      resident: "claude",
-      memberId: 2,
-      authMethod: `probe_${observation.authMode}`,
-    });
+    return serveMcp(req, res, memberIdentity(db, 2, `probe_${observation.authMode}`));
   });
 
   server.on("close", () => db.close());

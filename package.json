@@ -1,8 +1,8 @@
 {
   "name": "shared-nest",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Private shared home for Human and Claude; phase-one auth probe and schema.",
+  "description": "栖瓷和 Eremia 的私人共同生活空间。",
   "type": "module",
   "scripts": {
     "start": "node start.js",
