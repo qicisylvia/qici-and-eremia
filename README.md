@@ -83,3 +83,26 @@ Interpretation:
 
 After the client behavior is known, the production MCP route should accept
 only the strongest proven mechanism and map it directly to Claude.
+
+## Zeabur 502 Troubleshooting
+
+A `502` comes from Zeabur's gateway and means the application is not listening.
+Open the service's **Logs** tab and inspect the first startup error.
+
+Common causes:
+
+- `PROBE_TOKEN is required` or `ADMIN_API_KEY is required`: add both variables.
+- `... must be at least 24 characters`: replace the short value and redeploy.
+- `EACCES`, `SQLITE_CANTOPEN`, or `unable to open database file`: confirm the
+  Volume is mounted at exactly `/app/data` and deploy the current Dockerfile.
+- `No such built-in module: node:sqlite`: Zeabur did not use the Dockerfile and
+  selected an old Node runtime. Set the repository root to this folder or force
+  Dockerfile deployment.
+- The logs say the server is listening but the domain still returns `502`:
+  expose service port `8080` and leave `PORT=8080`.
+
+Healthy startup logs end with:
+
+```text
+shared-nest auth probe listening on port 8080
+```
