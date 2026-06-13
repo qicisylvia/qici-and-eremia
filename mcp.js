@@ -2,8 +2,9 @@ import {
   createContent,
   deleteContent,
   getContent,
-  listContent,
+  listContentSummaries,
   restoreContent,
+  setContentTags,
   updateContent,
 } from "./content.js";
 import {
@@ -33,6 +34,13 @@ import {
   updatePiggyTransaction,
 } from "./piggy.js";
 
+const PRESET_TAGS = ["日常对话", "哲学讨论", "NSFW", "重要的里程碑", "共同回忆", "情绪记录", "未来计划"];
+const TAG_ARRAY_SCHEMA = {
+  type: "array",
+  items: { type: "string", enum: PRESET_TAGS },
+  uniqueItems: true,
+};
+
 const TOOLS = [
   {
     name: "nest_whoami",
@@ -41,7 +49,7 @@ const TOOLS = [
   },
   {
     name: "nest_list_timeline",
-    description: "List recent shared diary entries and board messages.",
+    description: "List recent diary entries and messages as metadata plus a 50-character body preview. Use nest_get_content only when full text is needed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -51,30 +59,63 @@ const TOOLS = [
     },
   },
   {
+    name: "nest_get_content",
+    description: "Read the full body and metadata of one diary entry or message by ID.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
+    },
+  },
+  {
+    name: "nest_list_content_by_tag",
+    description: "List diary entries and messages carrying one preset tag as metadata plus a 50-character body preview.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tag: {
+          type: "string",
+          enum: ["日常对话", "哲学讨论", "NSFW", "重要的里程碑", "共同回忆", "情绪记录", "未来计划"],
+        },
+        kind: { type: "string", enum: ["diary", "message"] },
+        limit: { type: "integer", minimum: 1, maximum: 100 },
+      },
+      required: ["tag"],
+    },
+  },
+  {
+    name: "nest_set_content_tags",
+    description: "Replace the preset tags on one of Eremia's own diary entries or messages without resending its body.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        tags: TAG_ARRAY_SCHEMA,
+      },
+      required: ["id", "tags"],
+    },
+  },
+  {
     name: "nest_create_diary",
-    description: "Write a shared diary entry as Eremia.",
+    description: "Write a shared diary entry as Eremia. Shared Nest automatically records the current server time.",
     inputSchema: {
       type: "object",
       properties: {
         title: { type: "string" },
         body: { type: "string", description: "Markdown body." },
-        occurred_at: { type: "string", description: "Optional ISO date/time." },
-        tags: { type: "array", items: { type: "string" } },
       },
       required: ["title", "body"],
     },
   },
   {
     name: "nest_create_message",
-    description: "Leave a short board message as Eremia.",
+    description: "Leave a short board message as Eremia. Shared Nest automatically records the current server time.",
     inputSchema: {
       type: "object",
       properties: {
         body: { type: "string", description: "Markdown body." },
         mood: { type: "string" },
         is_pinned: { type: "boolean" },
-        occurred_at: { type: "string", description: "Optional ISO date/time." },
-        tags: { type: "array", items: { type: "string" } },
       },
       required: ["body"],
     },
@@ -90,8 +131,6 @@ const TOOLS = [
         body: { type: "string" },
         mood: { type: "string" },
         is_pinned: { type: "boolean" },
-        occurred_at: { type: "string" },
-        tags: { type: "array", items: { type: "string" } },
       },
       required: ["id", "body"],
     },
@@ -330,18 +369,25 @@ function callTool(name, args, identity, db) {
     };
   }
   if (name === "nest_list_timeline") {
-    return listContent(db, { kind: args.kind, limit: args.limit });
+    return listContentSummaries(db, { kind: args.kind, limit: args.limit });
   }
+  if (name === "nest_get_content") {
+    const item = getContent(db, args.id);
+    if (!item) throw new Error("Content not found");
+    return item;
+  }
+  if (name === "nest_list_content_by_tag") {
+    return listContentSummaries(db, { tag: args.tag, kind: args.kind, limit: args.limit });
+  }
+  if (name === "nest_set_content_tags") return setContentTags(db, identity.memberId, args.id, args.tags);
   if (name === "nest_create_diary") {
     return createContent(db, identity.memberId, {
       kind: "diary", title: args.title, body: args.body,
-      occurredAt: args.occurred_at, tags: args.tags,
     });
   }
   if (name === "nest_create_message") {
     return createContent(db, identity.memberId, {
       kind: "message", body: args.body, mood: args.mood, isPinned: args.is_pinned,
-      occurredAt: args.occurred_at, tags: args.tags,
     });
   }
   if (name === "nest_update_content") {
@@ -352,8 +398,8 @@ function callTool(name, args, identity, db) {
       body: args.body,
       mood: args.mood ?? existing.mood,
       isPinned: args.is_pinned ?? existing.isPinned,
-      occurredAt: args.occurred_at ?? existing.occurredAt,
-      tags: args.tags ?? existing.tags,
+      occurredAt: existing.occurredAt,
+      tags: existing.tags,
     });
   }
   if (name === "nest_delete_content") return deleteContent(db, identity.memberId, args.id);
@@ -418,7 +464,7 @@ export function handleRpc(message, identity, db) {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest", version: "0.8.0" },
+      serverInfo: { name: "shared-nest", version: "0.9.0" },
     });
   }
   if (method === "notifications/initialized") return null;

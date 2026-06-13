@@ -94,7 +94,7 @@ function page(title, body, extraStyle = "") {
 export function loginPage(error = null) {
   return page("回到小窝", `<main class="login panel">
     <div class="door">栖瓷和 Eremia 的小窝</div>
-    <h1>欢迎回家，栖瓷。</h1>
+    <h1>欢迎回家。</h1>
     <p class="soft">门里是你们共同留下的日常。</p>
     ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
     <form method="post" action="/login">
@@ -122,7 +122,7 @@ export function homePage(snapshot, identity) {
     ? snapshot.timeline.map((event) => timelineCard(event, identity)).join("")
     : `<div class="empty"><p>屋里已经亮灯了。</p><p class="soft">下一步，我们会从这里写下第一篇共同日记和第一条留言。</p></div>`;
   return page("栖瓷和 Eremia 的小窝", `<div class="shell">
-    <header><div><p class="eyebrow">栖瓷和 Eremia 的小窝</p><h1>晚上好，${escapeHtml(identity.nickname)}。</h1></div>
+    <header><div><p class="eyebrow">栖瓷和 Eremia 的小窝</p><h1>屋里亮着灯。</h1></div>
     <form method="post" action="/logout"><button class="quiet" type="submit">出门</button></form></header>
     ${nav("timeline")}
     <main class="grid">

@@ -105,6 +105,17 @@ export function listContent(db, filters = {}) {
     where.push("c.author_id = ?");
     params.push(filters.authorId);
   }
+  if (filters.tag) {
+    const tag = String(filters.tag).trim();
+    const known = db.prepare("SELECT id FROM tags WHERE name = ? AND deleted_at IS NULL").get(tag);
+    if (!known) throw new Error(`Unknown preset tag: ${tag}`);
+    where.push(`EXISTS (
+      SELECT 1 FROM content_item_tags filter_ct
+      JOIN tags filter_t ON filter_t.id = filter_ct.tag_id
+      WHERE filter_ct.content_item_id = c.id AND filter_t.name = ?
+    )`);
+    params.push(tag);
+  }
   const limit = Math.min(Math.max(Number(filters.limit) || 50, 1), 100);
   const rows = db.prepare(`
     SELECT c.*, m.slug AS author_slug, m.nickname AS author_nickname,
@@ -124,6 +135,27 @@ export function listContent(db, filters = {}) {
 
 export function getContent(db, id, includeDeleted = false) {
   return present(contentRow(db, Number(id), includeDeleted));
+}
+
+export function contentSummary(item, previewLength = 50) {
+  const characters = [...item.body];
+  return {
+    id: item.id,
+    kind: item.kind,
+    title: item.title,
+    bodyPreview: characters.slice(0, previewLength).join(""),
+    bodyTruncated: characters.length > previewLength,
+    mood: item.mood,
+    isPinned: item.isPinned,
+    occurredAt: item.occurredAt,
+    updatedAt: item.updatedAt,
+    author: item.author,
+    tags: item.tags,
+  };
+}
+
+export function listContentSummaries(db, filters = {}) {
+  return listContent(db, filters).map((item) => contentSummary(item));
 }
 
 export function createContent(db, actorId, input) {
@@ -157,6 +189,21 @@ function ownContent(db, actorId, id) {
   if (!item) throw new Error("Content not found");
   if (item.author_id !== actorId) throw new Error("You can only change your own content");
   return item;
+}
+
+export function setContentTags(db, actorId, id, tags) {
+  const current = ownContent(db, actorId, id);
+  if (current.deleted_at) throw new Error("Restore deleted content before changing tags");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    setTags(db, current.id, tags);
+    audit(db, actorId, "set_tags", current.id);
+    db.exec("COMMIT");
+    return contentSummary(getContent(db, current.id));
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function updateContent(db, actorId, id, input) {

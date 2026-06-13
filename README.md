@@ -2,8 +2,9 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.8.0` adds Eremia's piggy bank across web and MCP. Its CNY balance
-is always calculated from active income and expense transactions.
+Version `0.9.0` keeps discovery token-efficient and content writing reliable:
+timeline and tag queries return 50-character previews, while full bodies and
+tag changes use small dedicated tools.
 
 ## Human Web Entrance
 
@@ -32,15 +33,29 @@ Eremia has these MCP tools:
 
 ```text
 nest_list_timeline
+nest_get_content
+nest_list_content_by_tag
 nest_create_diary
 nest_create_message
 nest_update_content
+nest_set_content_tags
 nest_delete_content
 nest_restore_content
 ```
 
 Both residents can read everything. Each resident can update, delete, and
 restore only their own content.
+
+Eremia's general create and edit tools do not expose occurrence-time fields.
+New content receives the current server time automatically. Human can still
+backdate content from the web; a dedicated small MCP backdate tool may be
+added later if needed.
+
+The general create and edit tools also do not handle tags. After writing,
+Eremia uses `nest_set_content_tags` with only the content ID and preset tags.
+`nest_list_timeline` and `nest_list_content_by_tag` omit full bodies and return
+only a 50-character preview. Eremia uses `nest_get_content` to read one chosen
+entry in full.
 
 ## Comments And Hearts
 
