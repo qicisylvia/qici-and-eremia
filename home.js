@@ -1,4 +1,4 @@
-import { listContent } from "./content.js";
+import { contentSummary, listContent } from "./content.js";
 import { listCalendarEvents } from "./calendar.js";
 import { listPiggyTransactions, piggySnapshot } from "./piggy.js";
 
@@ -63,4 +63,29 @@ export function homeSnapshot(db) {
     .sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt))
     .slice(0, 30);
   return { residents, tags, counts, timeline, piggy: piggySnapshot(db) };
+}
+
+export function mcpTimelineSnapshot(db) {
+  const contentEvents = listContent(db, { limit: 20 }).map((item) => ({
+    activityType: item.kind,
+    eventAt: item.occurredAt,
+    content: contentSummary(item),
+  }));
+  const piggyEvents = listPiggyTransactions(db, { limit: 20 }).map((item) => ({
+    activityType: "piggy_transaction",
+    eventAt: item.occurredAt,
+    transaction: {
+      id: item.id,
+      direction: item.direction,
+      amountYuan: item.amountYuan,
+      currency: item.currency,
+      reasonPreview: [...item.reason].slice(0, 50).join(""),
+      reasonTruncated: [...item.reason].length > 50,
+      category: item.category,
+      recordedBy: item.recordedBy,
+    },
+  }));
+  return [...contentEvents, ...piggyEvents]
+    .sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt))
+    .slice(0, 20);
 }

@@ -114,6 +114,7 @@ export function listPiggyTransactions(db, filters = {}) {
     params.push(filters.direction);
   }
   const limit = Math.min(Math.max(Number(filters.limit) || 100, 1), 200);
+  const offset = Math.max(Number(filters.offset) || 0, 0);
   return db.prepare(`
     SELECT p.*, m.slug AS recorder_slug, m.nickname AS recorder_nickname,
            m.representative_color AS recorder_color,
@@ -122,11 +123,11 @@ export function listPiggyTransactions(db, filters = {}) {
     JOIN members m ON m.id = p.recorded_by_id
     LEFT JOIN categories c ON c.id = p.category_id
     WHERE ${where.join(" AND ")}
-    ORDER BY p.occurred_at DESC, p.id DESC LIMIT ?
-  `).all(...params, limit).map(present);
+    ORDER BY p.occurred_at DESC, p.id DESC LIMIT ? OFFSET ?
+  `).all(...params, limit, offset).map(present);
 }
 
-export function piggySnapshot(db) {
+export function piggySnapshot(db, options = {}) {
   const totals = db.prepare(`
     SELECT
       COALESCE(SUM(CASE WHEN direction = 'income' THEN amount_cents ELSE 0 END), 0) AS income_cents,
@@ -134,6 +135,11 @@ export function piggySnapshot(db) {
     FROM piggy_bank_transactions WHERE deleted_at IS NULL
   `).get();
   const balanceCents = Number(totals.income_cents) - Number(totals.expense_cents);
+  const limit = Math.min(Math.max(Number(options.limit) || 10, 1), 50);
+  const page = Math.max(Number(options.page) || 1, 1);
+  const totalTransactions = Number(db.prepare(`
+    SELECT COUNT(*) AS count FROM piggy_bank_transactions WHERE deleted_at IS NULL
+  `).get().count);
   return {
     currency: "CNY",
     balanceCents,
@@ -142,7 +148,11 @@ export function piggySnapshot(db) {
     incomeYuan: yuan(totals.income_cents),
     expenseCents: Number(totals.expense_cents),
     expenseYuan: yuan(totals.expense_cents),
-    transactions: listPiggyTransactions(db),
+    page,
+    pageSize: limit,
+    totalTransactions,
+    totalPages: Math.max(Math.ceil(totalTransactions / limit), 1),
+    transactions: listPiggyTransactions(db, { limit, offset: (page - 1) * limit }),
   };
 }
 

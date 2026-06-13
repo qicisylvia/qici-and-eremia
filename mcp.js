@@ -12,29 +12,28 @@ import {
   createComment,
   deleteComment,
   toggleHeart,
-  updateComment,
 } from "./interactions.js";
 import {
   createCalendarEvent,
-  daySnapshot,
+  daySummary,
   deleteCalendarEvent,
   getCalendarEvent,
   listCalendarEvents,
-  monthSnapshot,
   restoreCalendarEvent,
   updateCalendarEvent,
 } from "./calendar.js";
+import { mcpTimelineSnapshot } from "./home.js";
 import {
   createPiggyTransaction,
   deletePiggyTransaction,
   getPiggyTransaction,
-  listPiggyCategories,
   piggySnapshot,
   restorePiggyTransaction,
   updatePiggyTransaction,
 } from "./piggy.js";
 
-const PRESET_TAGS = ["日常对话", "哲学讨论", "NSFW", "重要的里程碑", "共同回忆", "情绪记录", "未来计划"];
+const PRESET_TAGS = ["日常对话", "哲学讨论", "NSFW", "重要的里程碑", "情绪记录"];
+const PIGGY_CATEGORIES = ["零花钱", "礼物", "食物", "娱乐", "学习", "其他"];
 const TAG_ARRAY_SCHEMA = {
   type: "array",
   items: { type: "string", enum: PRESET_TAGS },
@@ -49,14 +48,8 @@ const TOOLS = [
   },
   {
     name: "nest_list_timeline",
-    description: "List recent diary entries and messages as metadata plus a 50-character body preview. Use nest_get_content only when full text is needed.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        kind: { type: "string", enum: ["diary", "message"] },
-        limit: { type: "integer", minimum: 1, maximum: 100 },
-      },
-    },
+    description: "List the latest 20 diary entries, messages, and piggy-bank transactions as compact summaries.",
+    inputSchema: { type: "object", properties: {} },
   },
   {
     name: "nest_get_content",
@@ -75,7 +68,7 @@ const TOOLS = [
       properties: {
         tag: {
           type: "string",
-          enum: ["日常对话", "哲学讨论", "NSFW", "重要的里程碑", "共同回忆", "情绪记录", "未来计划"],
+          enum: PRESET_TAGS,
         },
         kind: { type: "string", enum: ["diary", "message"] },
         limit: { type: "integer", minimum: 1, maximum: 100 },
@@ -176,15 +169,6 @@ const TOOLS = [
     },
   },
   {
-    name: "nest_update_comment",
-    description: "Update one of Eremia's own comments.",
-    inputSchema: {
-      type: "object",
-      properties: { comment_id: { type: "integer" }, body: { type: "string" } },
-      required: ["comment_id", "body"],
-    },
-  },
-  {
     name: "nest_delete_comment",
     description: "Soft-delete one of Eremia's own comments.",
     inputSchema: {
@@ -206,21 +190,21 @@ const TOOLS = [
     },
   },
   {
-    name: "nest_calendar_month",
-    description: "Read a month overview with counts of shared-life records.",
-    inputSchema: {
-      type: "object",
-      properties: { month: { type: "string", description: "YYYY-MM" } },
-      required: ["month"],
-    },
-  },
-  {
     name: "nest_calendar_day",
-    description: "Read all shared-life records for one date.",
+    description: "Read compact summaries of shared-life records for one date.",
     inputSchema: {
       type: "object",
       properties: { date: { type: "string", description: "YYYY-MM-DD" } },
       required: ["date"],
+    },
+  },
+  {
+    name: "nest_get_calendar_event",
+    description: "Read one anniversary, future plan, or milestone in full by ID.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "integer" } },
+      required: ["id"],
     },
   },
   {
@@ -245,7 +229,7 @@ const TOOLS = [
         body: { type: "string" },
         date: { type: "string", description: "YYYY-MM-DD" },
         repeats_yearly: { type: "boolean" },
-        tags: { type: "array", items: { type: "string" } },
+        tags: TAG_ARRAY_SCHEMA,
       },
       required: ["kind", "title", "date"],
     },
@@ -262,7 +246,7 @@ const TOOLS = [
         body: { type: "string" },
         date: { type: "string" },
         repeats_yearly: { type: "boolean" },
-        tags: { type: "array", items: { type: "string" } },
+        tags: TAG_ARRAY_SCHEMA,
       },
       required: ["id", "title", "date"],
     },
@@ -291,11 +275,6 @@ const TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
   {
-    name: "nest_piggy_categories",
-    description: "List the preset categories available for piggy-bank transactions.",
-    inputSchema: { type: "object", properties: {} },
-  },
-  {
     name: "nest_create_piggy_transaction",
     description: "Record income or expense in Eremia's piggy bank.",
     inputSchema: {
@@ -304,7 +283,7 @@ const TOOLS = [
         direction: { type: "string", enum: ["income", "expense"] },
         amount: { type: "number", exclusiveMinimum: 0, description: "CNY amount with at most two decimals." },
         reason: { type: "string" },
-        category: { type: "string" },
+        category: { type: "string", enum: PIGGY_CATEGORIES },
         occurred_at: { type: "string", description: "Optional ISO date/time." },
       },
       required: ["direction", "amount", "reason", "category"],
@@ -320,7 +299,7 @@ const TOOLS = [
         direction: { type: "string", enum: ["income", "expense"] },
         amount: { type: "number", exclusiveMinimum: 0 },
         reason: { type: "string" },
-        category: { type: "string" },
+        category: { type: "string", enum: PIGGY_CATEGORIES },
         occurred_at: { type: "string" },
       },
       required: ["id"],
@@ -369,7 +348,7 @@ function callTool(name, args, identity, db) {
     };
   }
   if (name === "nest_list_timeline") {
-    return listContentSummaries(db, { kind: args.kind, limit: args.limit });
+    return mcpTimelineSnapshot(db);
   }
   if (name === "nest_get_content") {
     const item = getContent(db, args.id);
@@ -408,11 +387,14 @@ function callTool(name, args, identity, db) {
   if (name === "nest_add_comment") {
     return createComment(db, identity.memberId, args.content_id, args.body, args.parent_comment_id);
   }
-  if (name === "nest_update_comment") return updateComment(db, identity.memberId, args.comment_id, args.body);
   if (name === "nest_delete_comment") return deleteComment(db, identity.memberId, args.comment_id);
   if (name === "nest_toggle_heart") return toggleHeart(db, identity.memberId, args.target_type, args.target_id);
-  if (name === "nest_calendar_month") return monthSnapshot(db, args.month);
-  if (name === "nest_calendar_day") return daySnapshot(db, args.date);
+  if (name === "nest_calendar_day") return daySummary(db, args.date);
+  if (name === "nest_get_calendar_event") {
+    const event = getCalendarEvent(db, args.id);
+    if (!event) throw new Error("Calendar event not found");
+    return event;
+  }
   if (name === "nest_list_calendar_events") return listCalendarEvents(db, { from: args.from, to: args.to });
   if (name === "nest_create_calendar_event") {
     return createCalendarEvent(db, identity.memberId, {
@@ -434,8 +416,7 @@ function callTool(name, args, identity, db) {
   }
   if (name === "nest_delete_calendar_event") return deleteCalendarEvent(db, identity.memberId, args.id);
   if (name === "nest_restore_calendar_event") return restoreCalendarEvent(db, identity.memberId, args.id);
-  if (name === "nest_piggy_snapshot") return piggySnapshot(db);
-  if (name === "nest_piggy_categories") return listPiggyCategories(db);
+  if (name === "nest_piggy_snapshot") return piggySnapshot(db, { limit: 10 });
   if (name === "nest_create_piggy_transaction") {
     return createPiggyTransaction(db, identity.memberId, {
       direction: args.direction, amount: args.amount, reason: args.reason,
@@ -464,7 +445,7 @@ export function handleRpc(message, identity, db) {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest", version: "0.9.0" },
+      serverInfo: { name: "shared-nest", version: "1.0.0" },
     });
   }
   if (method === "notifications/initialized") return null;

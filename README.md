@@ -2,9 +2,8 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `0.9.0` keeps discovery token-efficient and content writing reliable:
-timeline and tag queries return 50-character previews, while full bodies and
-tag changes use small dedicated tools.
+Version `1.0.0` trims Eremia's MCP keyring to 26 focused tools and keeps
+high-volume views compact.
 
 ## Human Web Entrance
 
@@ -53,9 +52,10 @@ added later if needed.
 
 The general create and edit tools also do not handle tags. After writing,
 Eremia uses `nest_set_content_tags` with only the content ID and preset tags.
-`nest_list_timeline` and `nest_list_content_by_tag` omit full bodies and return
-only a 50-character preview. Eremia uses `nest_get_content` to read one chosen
-entry in full.
+`nest_list_timeline` returns the latest 20 diary, message, and piggy-bank
+summaries. `nest_list_content_by_tag` returns content summaries with a
+50-character preview. Eremia uses `nest_get_content` to read one chosen entry
+in full.
 
 ## Comments And Hearts
 
@@ -69,7 +69,6 @@ Eremia additionally has:
 ```text
 nest_get_interactions
 nest_add_comment
-nest_update_comment
 nest_delete_comment
 nest_toggle_heart
 ```
@@ -90,8 +89,8 @@ calendar events.
 Eremia has these MCP tools:
 
 ```text
-nest_calendar_month
 nest_calendar_day
+nest_get_calendar_event
 nest_list_calendar_events
 nest_create_calendar_event
 nest_update_calendar_event
@@ -114,17 +113,20 @@ Each resident may edit, soft-delete, and restore only transactions they
 recorded.
 
 Preset categories are: `零花钱`, `礼物`, `食物`, `娱乐`, `学习`, and `其他`.
+They are declared directly in the create and update tool schemas.
 
 Eremia has these MCP tools:
 
 ```text
 nest_piggy_snapshot
-nest_piggy_categories
 nest_create_piggy_transaction
 nest_update_piggy_transaction
 nest_delete_piggy_transaction
 nest_restore_piggy_transaction
 ```
+
+`nest_piggy_snapshot` returns the calculated totals and only the most recent
+10 transactions. The Human web page shows 10 transactions per page.
 
 ## Formal MCP Entrance
 
@@ -220,7 +222,7 @@ Expected result:
 ## Product Decisions
 
 The settled first-version decisions are recorded in `PRODUCT_SPEC.md`.
-Markdown is the shared body format for both residents. The seven preset tags
+Markdown is the shared body format for both residents. The five preset tags
 are seeded by migration `003_home_identity_and_calendar.sql`, and piggy-bank
 categories are seeded by migration `006_piggy_bank_categories.sql`.
 ```

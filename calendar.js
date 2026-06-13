@@ -174,9 +174,11 @@ export function restoreCalendarEvent(db, actorId, id) {
 export function daySnapshot(db, date) {
   const day = dateOnly(date);
   const content = db.prepare(`
-    SELECT id, kind, title, body, occurred_at FROM content_items
-    WHERE deleted_at IS NULL AND substr(occurred_at, 1, 10) = ?
-    ORDER BY occurred_at
+    SELECT c.id, c.kind, c.title, c.body, c.occurred_at,
+           m.nickname AS author_nickname
+    FROM content_items c JOIN members m ON m.id = c.author_id
+    WHERE c.deleted_at IS NULL AND substr(c.occurred_at, 1, 10) = ?
+    ORDER BY c.occurred_at
   `).all(day);
   const comments = db.prepare(`
     SELECT c.id, c.body, c.created_at, c.content_item_id, m.nickname AS author_nickname
@@ -189,12 +191,53 @@ export function daySnapshot(db, date) {
   );
   const piggyTransactions = db.prepare(`
     SELECT p.id, p.direction, p.amount_cents, p.reason, p.occurred_at,
-           m.nickname AS recorder_nickname
+           m.nickname AS recorder_nickname, c.name AS category_name
     FROM piggy_bank_transactions p JOIN members m ON m.id = p.recorded_by_id
+    LEFT JOIN categories c ON c.id = p.category_id
     WHERE p.deleted_at IS NULL AND substr(p.occurred_at, 1, 10) = ?
     ORDER BY p.occurred_at
   `).all(day);
   return { date: day, content, comments, events, piggyTransactions };
+}
+
+export function daySummary(db, date) {
+  const snapshot = daySnapshot(db, date);
+  const preview = (value) => {
+    const characters = [...String(value ?? "")];
+    return { preview: characters.slice(0, 50).join(""), truncated: characters.length > 50 };
+  };
+  return {
+    date: snapshot.date,
+    content: snapshot.content.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      title: item.title,
+      authorNickname: item.author_nickname,
+      ...preview(item.body),
+    })),
+    comments: snapshot.comments.map((comment) => ({
+      id: comment.id,
+      contentId: comment.content_item_id,
+      authorNickname: comment.author_nickname,
+      ...preview(comment.body),
+    })),
+    events: snapshot.events.map((event) => ({
+      id: event.id,
+      kind: event.kind,
+      title: event.title,
+      date: event.date,
+      repeatsYearly: event.repeatsYearly,
+      author: event.author,
+    })),
+    piggyTransactions: snapshot.piggyTransactions.map((item) => ({
+      id: item.id,
+      direction: item.direction,
+      amountYuan: (Number(item.amount_cents) / 100).toFixed(2),
+      recorderNickname: item.recorder_nickname,
+      category: item.category_name,
+      ...preview(item.reason),
+    })),
+  };
 }
 
 export function monthSnapshot(db, month) {

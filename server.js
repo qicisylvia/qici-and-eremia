@@ -400,7 +400,10 @@ export function createServer(config) {
       const identity = webIdentity(db, req);
       if (!identity) return redirect(res, "/login");
       identity.csrfToken = csrfFormToken(req);
-      return sendHtml(res, 200, piggyPage(piggySnapshot(db), identity));
+      return sendHtml(res, 200, piggyPage(piggySnapshot(db, {
+        limit: 10,
+        page: url.searchParams.get("page"),
+      }), identity));
     }
 
     if (req.method === "GET" && url.pathname === "/piggy/new") {

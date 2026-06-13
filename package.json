@@ -1,6 +1,6 @@
 {
   "name": "shared-nest",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "private": true,
   "description": "栖瓷和 Eremia 的私人共同生活空间。",
   "type": "module",
