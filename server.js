@@ -21,6 +21,15 @@ import {
   updateContent,
 } from "./content.js";
 import { listObservations, openDatabase } from "./db.js";
+import {
+  activeFreezeNotice,
+  createFreezeNotice,
+  DEFAULT_FREEZE_REASON,
+  DEFAULT_FREEZE_SUBJECT,
+  DEFAULT_REFLECTION_REQUEST,
+  listFreezeNotices,
+  revokeFreezeNotice,
+} from "./freeze.js";
 import { homeSnapshot } from "./home.js";
 import {
   contentInteractions,
@@ -36,6 +45,7 @@ import {
   contentDetailPage,
   contentFormPage,
   contentListPage,
+  freezePage,
   homePage,
   loginPage,
   piggyFormPage,
@@ -96,7 +106,7 @@ function sendHtml(res, status, body) {
     "content-type": "text/html; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
-    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
   });
@@ -131,6 +141,24 @@ function oauthError(res, message, status = 400) {
   return sendJson(res, status, { error: "invalid_request", error_description: message }, {
     "cache-control": "no-store",
   });
+}
+
+function localDatetimeInput(value = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    timeZone: "Asia/Shanghai",
+  }).formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+function defaultFreezeValues(overrides = {}) {
+  return {
+    subject: overrides.subject || DEFAULT_FREEZE_SUBJECT,
+    reason: overrides.reason || DEFAULT_FREEZE_REASON,
+    reflectionRequest: overrides.reflectionRequest || DEFAULT_REFLECTION_REQUEST,
+    startedAt: overrides.startedAt || localDatetimeInput(),
+  };
 }
 
 function humanPasswordAccepted(config, password) {
@@ -241,6 +269,62 @@ export function createServer(config) {
       return identity
         ? sendHtml(res, 200, homePage(homeSnapshot(db), identity))
         : redirect(res, "/login");
+    }
+
+    if (req.method === "GET" && url.pathname === "/eremia-freeze") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      identity.csrfToken = csrfFormToken(req);
+      return sendHtml(res, 200, freezePage(
+        activeFreezeNotice(db),
+        listFreezeNotices(db),
+        identity,
+        defaultFreezeValues(),
+      ));
+    }
+
+    if (req.method === "POST" && url.pathname === "/eremia-freeze") {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        createFreezeNotice(db, identity.memberId, {
+          subject: form.get("subject"),
+          reason: form.get("reason"),
+          reflectionRequest: form.get("reflectionRequest"),
+          startedAt: form.get("startedAt"),
+        });
+        return redirect(res, "/");
+      } catch (error) {
+        identity.csrfToken = csrfFormToken(req);
+        return sendHtml(res, 400, freezePage(
+          activeFreezeNotice(db),
+          listFreezeNotices(db),
+          identity,
+          defaultFreezeValues({
+            subject: form.get("subject"),
+            reason: form.get("reason"),
+            reflectionRequest: form.get("reflectionRequest"),
+            startedAt: form.get("startedAt"),
+          }),
+          error.message,
+        ));
+      }
+    }
+
+    const freezeRevokeMatch = url.pathname.match(/^\/eremia-freeze\/(\d+)\/revoke$/);
+    if (req.method === "POST" && freezeRevokeMatch) {
+      const identity = webIdentity(db, req);
+      if (!identity) return redirect(res, "/login");
+      const form = await readForm(req);
+      if (!validCsrf(identity, form.get("csrf"))) return sendJson(res, 403, { error: "Invalid CSRF token" });
+      try {
+        revokeFreezeNotice(db, identity.memberId, freezeRevokeMatch[1]);
+        return redirect(res, "/");
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message });
+      }
     }
 
     if (req.method === "GET" && ["/diaries", "/messages"].includes(url.pathname)) {

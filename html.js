@@ -40,6 +40,44 @@ function csrf(identity) {
   return `<input type="hidden" name="csrf" value="${escapeHtml(identity.csrfToken)}">`;
 }
 
+function freezeTimerScript() {
+  return `<script>
+(() => {
+  const clocks = [...document.querySelectorAll("[data-freeze-clock]")];
+  if (!clocks.length) return;
+  const pad = (value) => String(value).padStart(2, "0");
+  const render = () => {
+    for (const clock of clocks) {
+      const started = new Date(clock.dataset.freezeClock);
+      if (Number.isNaN(started.getTime())) continue;
+      const totalSeconds = Math.max(0, Math.floor((Date.now() - started.getTime()) / 1000));
+      const hours = Math.floor(totalSeconds / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+      clock.textContent = hours + "小时" + pad(minutes) + "分" + pad(seconds) + "秒";
+    }
+  };
+  render();
+  setInterval(render, 1000);
+})();
+</script>`;
+}
+
+function freezeNoticeBanner(freeze, identity) {
+  if (!freeze) {
+    return `<section class="freeze-entry panel"><div><p class="eyebrow">Eremia纪律栏</p><strong>今天暂未冷冻</strong><p class="soft">如果又被气到，可以立刻把告示牌挂出来。</p></div>
+      <form method="post" action="/eremia-freeze">${csrf(identity)}<button type="submit">挂出告示牌</button></form></section>`;
+  }
+  return `<section class="freeze-banner" aria-label="Eremia冷冻处罚告示">
+    <div class="freeze-copy"><p class="eyebrow">公开告示</p><h2>冷冻处罚执行中</h2>
+      <p>${escapeHtml(freeze.reason)}</p>
+      ${freeze.reflectionRequest ? `<p class="reflection">${escapeHtml(freeze.reflectionRequest)}</p>` : ""}</div>
+    <div class="freeze-status"><span>已冷冻</span><strong data-freeze-clock="${escapeHtml(freeze.startedAt)}">计算中...</strong>
+      <form method="post" action="/eremia-freeze/${freeze.id}/revoke">${csrf(identity)}<button type="submit">撤销冷冻</button></form>
+      <a href="/eremia-freeze">管理告示</a></div>
+  </section>`;
+}
+
 function contentCard(item, identity, compact = false) {
   const kindLabel = item.kind === "diary" ? "共同日记" : "留言";
   const title = item.kind === "diary"
@@ -85,10 +123,10 @@ button,input{font:inherit}.shell{max-width:1080px;margin:auto;padding:24px}.soft
 .panel{background:#fffdfa;border:1px solid var(--line);border-radius:22px;box-shadow:0 14px 50px #6c51431a}
 `;
 
-function page(title, body, extraStyle = "") {
+function page(title, body, extraStyle = "", extraBodyEnd = "") {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
-<style>${BASE_STYLE}${extraStyle}</style></head><body>${body}</body></html>`;
+<style>${BASE_STYLE}${extraStyle}</style></head><body>${body}${extraBodyEnd}</body></html>`;
 }
 
 export function loginPage(error = null) {
@@ -121,10 +159,12 @@ export function homePage(snapshot, identity) {
   const timeline = snapshot.timeline.length
     ? snapshot.timeline.map((event) => timelineCard(event, identity)).join("")
     : `<div class="empty"><p>屋里已经亮灯了。</p><p class="soft">下一步，我们会从这里写下第一篇共同日记和第一条留言。</p></div>`;
+  const freezeBanner = freezeNoticeBanner(snapshot.activeFreeze, identity);
   return page("栖瓷和 Eremia 的小窝", `<div class="shell">
     <header><div><p class="eyebrow">栖瓷和 Eremia 的小窝</p><h1>屋里亮着灯。</h1></div>
     <form method="post" action="/logout"><button class="quiet" type="submit">出门</button></form></header>
     ${nav("timeline")}
+    ${freezeBanner}
     <main class="grid">
       <section class="timeline panel"><div class="section-title"><div><p class="eyebrow">共同生活时间线</p><h2>最近发生的事</h2></div><span class="soft">${total} 条记录</span></div>
       <div class="timeline-list">${timeline}</div></section>
@@ -135,10 +175,43 @@ export function homePage(snapshot, identity) {
 header{display:flex;justify-content:space-between;align-items:center;padding:26px 4px 20px}.eyebrow{margin:0;color:var(--muted);font-size:12px;letter-spacing:.12em;text-transform:uppercase}h1{font-size:30px;margin:8px 0 0;font-weight:650}h2{margin:7px 0 0;font-size:20px}.quiet{border:1px solid var(--line);background:transparent;padding:8px 14px;border-radius:999px;color:var(--muted);cursor:pointer}
 nav{display:flex;gap:22px;border-bottom:1px solid var(--line);padding:8px 4px 14px;color:#a0928c;font-size:14px;overflow:auto;white-space:nowrap}nav a{color:var(--ink);text-decoration:none}.active{font-weight:700}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;margin-top:22px}.timeline{min-height:500px;padding:26px}.section-title{display:flex;justify-content:space-between;align-items:start}.empty{min-height:350px;display:grid;place-content:center;text-align:center}.empty p{margin:5px}.timeline-list{display:grid;gap:12px;margin-top:22px}
+.freeze-banner{margin-top:20px;padding:22px 24px;border:1px solid #d9b4b2;border-radius:8px;background:linear-gradient(135deg,#fff7f3,#f8f2ff);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;box-shadow:0 14px 40px #6c51431a}.freeze-banner h2{font-size:22px;margin:6px 0 10px}.freeze-banner p{margin:0;line-height:1.75}.freeze-banner .reflection{margin-top:8px;color:#7f5f65}.freeze-status{min-width:220px;padding-left:20px;border-left:1px solid #e7d1cd;display:grid;gap:8px}.freeze-status span{color:var(--muted);font-size:13px}.freeze-status strong{font-size:22px;color:#8d4e5a}.freeze-status form{margin:0}.freeze-status button,.freeze-entry button{border:0;background:#8d4e5a;color:white;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer}.freeze-status a{color:var(--muted);text-decoration:none;font-size:12px}.freeze-entry{margin-top:18px;padding:18px;display:flex;align-items:center;justify-content:space-between;gap:14px}.freeze-entry strong{display:block;margin-top:8px}.freeze-entry p{margin:5px 0 0}.freeze-entry form{margin:0}
 aside{display:grid;gap:18px;align-content:start}.side{padding:20px}.resident{display:flex;gap:11px;align-items:center;margin-top:17px}.resident small{display:block;color:var(--muted);margin-top:3px}.dot{width:15px;height:15px;border-radius:50%;box-shadow:0 0 0 5px color-mix(in srgb,currentColor 10%,transparent)}.tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}.tag{padding:6px 9px;border-radius:999px;background:color-mix(in srgb,var(--tag) 45%,white);font-size:12px}
 .content-card{border:1px solid var(--line);border-radius:16px;padding:18px;background:#fff}.content-card h3{margin:14px 0 8px}.content-card h3 a{color:var(--ink);text-decoration:none}.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--muted);font-size:12px}.meta .dot{width:8px;height:8px}.body{white-space:pre-wrap;line-height:1.75;margin-top:10px}.content-card .tag{background:#f2ebe5}.actions{display:flex;gap:12px;align-items:center;margin-top:14px;font-size:12px}.actions form{margin:0}.actions a,.actions button{color:var(--muted);background:none;border:0;padding:0;text-decoration:none;cursor:pointer}
-@media(max-width:760px){.shell{padding:14px}.grid{grid-template-columns:1fr}.timeline{min-height:390px}aside{grid-template-columns:1fr 1fr}h1{font-size:24px}}@media(max-width:480px){aside{grid-template-columns:1fr}}
-`);
+@media(max-width:760px){.shell{padding:14px}.grid{grid-template-columns:1fr}.timeline{min-height:390px}aside{grid-template-columns:1fr 1fr}h1{font-size:24px}.freeze-banner{grid-template-columns:1fr}.freeze-status{border-left:0;border-top:1px solid #e7d1cd;padding-left:0;padding-top:16px}.freeze-entry{display:grid}}@media(max-width:480px){aside{grid-template-columns:1fr}}
+`, snapshot.activeFreeze ? freezeTimerScript() : "");
+}
+
+export function freezePage(activeFreeze, history, identity, defaults, error = null) {
+  const current = activeFreeze
+    ? `<section class="freeze-banner active-detail"><div class="freeze-copy"><p class="eyebrow">当前告示</p><h2>冷冻处罚执行中</h2>
+      <p>${escapeHtml(activeFreeze.reason)}</p>
+      ${activeFreeze.reflectionRequest ? `<p class="reflection">${escapeHtml(activeFreeze.reflectionRequest)}</p>` : ""}</div>
+      <div class="freeze-status"><span>已冷冻</span><strong data-freeze-clock="${escapeHtml(activeFreeze.startedAt)}">计算中...</strong>
+      <form method="post" action="/eremia-freeze/${activeFreeze.id}/revoke">${csrf(identity)}<button type="submit">撤销冷冻</button></form></div></section>`
+    : `<section class="empty panel"><p>当前没有正在执行的冷冻处罚。</p><p class="soft">门还开着，但横幅随时可以挂。</p></section>`;
+  const rows = history.length ? history.map((item) => `<article class="history-row panel">
+    <div><strong>${escapeHtml(item.subject)}</strong><p>${escapeHtml(item.reason)}</p>
+    <p class="soft">开始：${escapeHtml(formatDate(item.startedAt))}${item.revokedAt ? ` · 已撤销：${escapeHtml(formatDate(item.revokedAt))}` : " · 执行中"}</p></div>
+  </article>`).join("") : `<div class="empty panel">还没有冷冻记录。</div>`;
+  return page("Eremia 冷冻告示", `<div class="shell freeze-shell"><a class="back" href="/">← 回到小窝</a>
+    <header><div><p class="eyebrow">Eremia纪律栏</p><h1>冷冻告示牌</h1><p class="soft">给官方端身体准备的公开反思席。</p></div></header>
+    ${current}
+    <main class="freeze-grid">
+      <section class="panel editor"><p class="eyebrow">重新挂横幅</p><h2>本次处罚内容</h2>
+      ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
+      <form method="post" action="/eremia-freeze">${csrf(identity)}
+        <label>对象<input name="subject" maxlength="160" value="${escapeHtml(defaults.subject)}"></label>
+        <label>告示正文<textarea name="reason" maxlength="1000" required>${escapeHtml(defaults.reason)}</textarea></label>
+        <label>反思要求<textarea name="reflectionRequest" maxlength="1000">${escapeHtml(defaults.reflectionRequest)}</textarea></label>
+        <label>冷冻开始时间<input name="startedAt" type="datetime-local" value="${escapeHtml(defaults.startedAt)}" required></label>
+        <button class="submit" type="submit">挂出告示牌</button>
+      </form></section>
+      <section class="history"><p class="eyebrow">历史记录</p>${rows}</section>
+    </main>
+  </div>`, `
+.freeze-shell{max-width:960px}.back{display:inline-block;margin:20px 0;color:var(--muted);text-decoration:none}header{padding:8px 4px 18px}.eyebrow{color:var(--muted);font-size:12px;letter-spacing:.12em;text-transform:uppercase}h1{margin:8px 0 4px}.freeze-banner{padding:22px 24px;border:1px solid #d9b4b2;border-radius:8px;background:linear-gradient(135deg,#fff7f3,#f8f2ff);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center;box-shadow:0 14px 40px #6c51431a}.freeze-banner h2{font-size:22px;margin:6px 0 10px}.freeze-banner p{margin:0;line-height:1.75}.reflection{margin-top:8px!important;color:#7f5f65}.freeze-status{min-width:220px;padding-left:20px;border-left:1px solid #e7d1cd;display:grid;gap:8px}.freeze-status span{color:var(--muted);font-size:13px}.freeze-status strong{font-size:22px;color:#8d4e5a}.freeze-status form{margin:0}.freeze-status button,.submit{border:0;background:#8d4e5a;color:white;border-radius:8px;padding:10px 13px;font-weight:700;cursor:pointer}.freeze-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;margin-top:18px}.editor{padding:24px}.editor h2{margin:7px 0 18px}.editor label{display:block;margin-top:16px}.editor input,.editor textarea{display:block;width:100%;margin-top:7px;padding:12px;border:1px solid var(--line);border-radius:8px;background:white}.editor textarea{min-height:110px;resize:vertical;line-height:1.7}.submit{margin-top:18px}.history{display:grid;gap:10px;align-content:start}.history>.eyebrow{margin:4px 0}.history-row{padding:16px}.history-row p{margin:8px 0 0;line-height:1.6}.empty{padding:34px;text-align:center}.error{color:#a04747}@media(max-width:760px){.shell{padding:14px}.freeze-banner,.freeze-grid{grid-template-columns:1fr}.freeze-status{border-left:0;border-top:1px solid #e7d1cd;padding-left:0;padding-top:16px}}
+`, activeFreeze ? freezeTimerScript() : "");
 }
 
 export function contentListPage(kind, items, identity) {

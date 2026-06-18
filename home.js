@@ -1,5 +1,6 @@
 import { contentSummary, listContent } from "./content.js";
 import { listCalendarEvents } from "./calendar.js";
+import { activeFreezeNotice } from "./freeze.js";
 import { listPiggyTransactions, piggySnapshot } from "./piggy.js";
 
 export function homeSnapshot(db) {
@@ -62,7 +63,14 @@ export function homeSnapshot(db) {
   const timeline = [...contentEvents, ...commentEvents, ...calendarEvents, ...piggyEvents]
     .sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt))
     .slice(0, 30);
-  return { residents, tags, counts, timeline, piggy: piggySnapshot(db) };
+  return {
+    residents,
+    tags,
+    counts,
+    timeline,
+    piggy: piggySnapshot(db),
+    activeFreeze: activeFreezeNotice(db),
+  };
 }
 
 export function mcpTimelineSnapshot(db) {
