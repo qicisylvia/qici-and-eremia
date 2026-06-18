@@ -1,6 +1,6 @@
 import { contentSummary, listContent } from "./content.js";
 import { listCalendarEvents } from "./calendar.js";
-import { activeFreezeNotice } from "./freeze.js";
+import { activeFreezeNotice, activeFreezeNoticeSummary } from "./freeze.js";
 import { listPiggyTransactions, piggySnapshot } from "./piggy.js";
 
 export function homeSnapshot(db) {
@@ -74,6 +74,7 @@ export function homeSnapshot(db) {
 }
 
 export function mcpTimelineSnapshot(db) {
+  const activeFreeze = activeFreezeNoticeSummary(db);
   const contentEvents = listContent(db, { limit: 20 }).map((item) => ({
     activityType: item.kind,
     eventAt: item.occurredAt,
@@ -93,7 +94,14 @@ export function mcpTimelineSnapshot(db) {
       recordedBy: item.recordedBy,
     },
   }));
-  return [...contentEvents, ...piggyEvents]
+  const timeline = [...contentEvents, ...piggyEvents]
     .sort((a, b) => new Date(b.eventAt) - new Date(a.eventAt))
     .slice(0, 20);
+  return activeFreeze
+    ? [{
+      activityType: "house_notice",
+      eventAt: activeFreeze.startedAt,
+      houseNotice: activeFreeze,
+    }, ...timeline]
+    : timeline;
 }

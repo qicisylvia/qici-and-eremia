@@ -29,6 +29,18 @@ export function activeFreezeNotice(db) {
   `).get());
 }
 
+export function activeFreezeNoticeSummary(db) {
+  const notice = activeFreezeNotice(db);
+  return notice ? {
+    type: "eremia_freeze_notice",
+    status: "active",
+    subject: notice.subject,
+    reason: notice.reason,
+    reflectionRequest: notice.reflectionRequest,
+    startedAt: notice.startedAt,
+  } : null;
+}
+
 export function listFreezeNotices(db, limit = 20) {
   return db.prepare(`
     SELECT id, subject, reason, reflection_request, started_at, created_at, revoked_at

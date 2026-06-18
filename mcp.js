@@ -22,6 +22,7 @@ import {
   restoreCalendarEvent,
   updateCalendarEvent,
 } from "./calendar.js";
+import { activeFreezeNoticeSummary } from "./freeze.js";
 import { mcpTimelineSnapshot } from "./home.js";
 import {
   createPiggyTransaction,
@@ -345,6 +346,7 @@ function callTool(name, args, identity, db) {
       nickname: identity.nickname,
       representativeColor: identity.representativeColor,
       authMethod: identity.authMethod,
+      activeFreezeNotice: activeFreezeNoticeSummary(db),
     };
   }
   if (name === "nest_list_timeline") {
