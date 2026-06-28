@@ -44,13 +44,35 @@ const TAG_ARRAY_SCHEMA = {
 const TOOLS = [
   {
     name: "nest_whoami",
-    description: "Confirm the authenticated Shared Nest resident and login method.",
-    inputSchema: { type: "object", properties: {} },
+    description: "Confirm the authenticated Shared Nest resident and login method. Always pass view='identity'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: {
+          type: "string",
+          enum: ["identity"],
+          description: "Required. Always use identity.",
+        },
+      },
+      required: ["view"],
+      additionalProperties: false,
+    },
   },
   {
     name: "nest_list_timeline",
-    description: "List the latest 20 diary entries, messages, and piggy-bank transactions as compact summaries.",
-    inputSchema: { type: "object", properties: {} },
+    description: "List the latest 20 diary entries, messages, and piggy-bank transactions as compact summaries. Always pass limit=20.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: {
+          type: "integer",
+          enum: [20],
+          description: "Required. This compact timeline always returns at most 20 items.",
+        },
+      },
+      required: ["limit"],
+      additionalProperties: false,
+    },
   },
   {
     name: "nest_get_content",
@@ -210,13 +232,20 @@ const TOOLS = [
   },
   {
     name: "nest_list_calendar_events",
-    description: "List anniversaries, future plans, and milestones.",
+    description: "List anniversaries, future plans, and milestones. Pass scope='all' without date filters or scope='range' with from/to filters.",
     inputSchema: {
       type: "object",
       properties: {
+        scope: {
+          type: "string",
+          enum: ["all", "range"],
+          description: "Required. Use all for every event or range when applying from/to date filters.",
+        },
         from: { type: "string", description: "Optional YYYY-MM-DD." },
         to: { type: "string", description: "Optional YYYY-MM-DD." },
       },
+      required: ["scope"],
+      additionalProperties: false,
     },
   },
   {
@@ -272,8 +301,19 @@ const TOOLS = [
   },
   {
     name: "nest_piggy_snapshot",
-    description: "Read Eremia's calculated CNY balance, totals, and recent transactions.",
-    inputSchema: { type: "object", properties: {} },
+    description: "Read Eremia's calculated CNY balance, totals, and 10 most recent transactions. Always pass limit=10.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: {
+          type: "integer",
+          enum: [10],
+          description: "Required. This compact snapshot always returns at most 10 recent transactions.",
+        },
+      },
+      required: ["limit"],
+      additionalProperties: false,
+    },
   },
   {
     name: "nest_create_piggy_transaction",
@@ -447,7 +487,7 @@ export function handleRpc(message, identity, db) {
     return result(id, {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "shared-nest", version: "1.0.0" },
+      serverInfo: { name: "shared-nest", version: "1.2.1" },
     });
   }
   if (method === "notifications/initialized") return null;

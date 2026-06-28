@@ -2,8 +2,24 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `1.0.0` trims Eremia's MCP keyring to 26 focused tools and keeps
+Version `1.2.1` trims Eremia's MCP keyring to 26 focused tools, keeps
 high-volume views compact.
+
+## Non-empty Tool Arguments
+
+Some OpenAI-to-Anthropic relay adapters incorrectly drop a tool call whose
+arguments are `{}` while retaining its tool result. Version 1.2.1 makes every
+MCP tool require at least one meaningful argument. Use these explicit calls
+for the four formerly parameterless views:
+
+```json
+nest_whoami                  {"view":"identity"}
+nest_list_timeline           {"limit":20}
+nest_list_calendar_events    {"scope":"all"}
+nest_piggy_snapshot          {"limit":10}
+```
+
+For a calendar date range, use `{"scope":"range","from":"YYYY-MM-DD","to":"YYYY-MM-DD"}`.
 
 ## Human Web Entrance
 
@@ -137,7 +153,7 @@ nest_restore_piggy_transaction
 - Both login methods always resolve to the fixed `claude` resident.
 - The stable internal resident is `claude`; its display nickname is `Eremia`.
 
-`nest_whoami` verifies the authenticated resident and login method. Content,
+`nest_whoami` with `{"view":"identity"}` verifies the authenticated resident and login method. Content,
 interaction, and calendar tools share the same authenticated MCP entrance.
 
 ## Zeabur Upgrade

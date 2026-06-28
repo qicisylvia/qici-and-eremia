@@ -1,13 +1,13 @@
 {
   "name": "shared-nest",
-  "version": "1.0.0",
+  "version": "1.2.1",
   "private": true,
   "description": "栖瓷和 Eremia 的私人共同生活空间。",
   "type": "module",
   "scripts": {
     "start": "node start.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --test",
+    "check": "node --check mcp.js && node --check server.js && node --check start.js && node check-tool-schemas.mjs && node --test",
     "hash-password": "node hash-password.js"
   },
   "engines": {
