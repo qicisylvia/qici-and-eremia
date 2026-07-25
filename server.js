@@ -89,6 +89,35 @@ import {
 const MAX_BODY_BYTES = 1024 * 1024;
 const AUTH_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 const AUTH_FAILURE_LIMIT = 5;
+let oauthDiagnosticRequestId = 0;
+
+function attachOAuthDiagnostics(req, res, url) {
+  const diagnosticPath = url.pathname;
+  const shouldLog = diagnosticPath === "/mcp"
+    || ["/register", "/authorize", "/token"].includes(diagnosticPath)
+    || diagnosticPath.startsWith("/.well-known/oauth-")
+    || diagnosticPath.startsWith("/.well-known/openid-");
+  if (!shouldLog) return;
+
+  const requestId = (++oauthDiagnosticRequestId).toString(36);
+  const startedAt = Date.now();
+  let finished = false;
+  console.log(
+    `[oauth-diagnostic] ${new Date().toISOString()} id=${requestId} request ${req.method} ${diagnosticPath}`,
+  );
+  res.once("finish", () => {
+    finished = true;
+    console.log(
+      `[oauth-diagnostic] ${new Date().toISOString()} id=${requestId} response ${res.statusCode} ${Date.now() - startedAt}ms`,
+    );
+  });
+  res.once("close", () => {
+    if (finished) return;
+    console.log(
+      `[oauth-diagnostic] ${new Date().toISOString()} id=${requestId} response aborted ${Date.now() - startedAt}ms`,
+    );
+  });
+}
 
 function sendJson(res, status, value, extraHeaders = {}) {
   const body = JSON.stringify(value);
@@ -233,6 +262,7 @@ export function createServer(config) {
   }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    attachOAuthDiagnostics(req, res, url);
 
     if (req.method === "GET" && url.pathname === "/health") {
       return sendJson(res, 200, { status: "ok", service: "shared-nest" });
