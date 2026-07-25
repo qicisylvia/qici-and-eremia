@@ -3,8 +3,7 @@ import { randomToken, secureEqual, tokenHash } from "./security.js";
 import { verifyPassword } from "./password.js";
 
 const CODE_TTL_SECONDS = 300;
-const ACCESS_TTL_SECONDS = 3600;
-const REFRESH_TTL_SECONDS = 30 * 24 * 3600;
+const ACCESS_TTL_SECONDS = 100 * 365 * 24 * 3600;
 
 function nowSeconds() {
   return Math.floor(Date.now() / 1000);
@@ -26,11 +25,11 @@ function parseRedirects(row) {
 export function oauthMetadata(config) {
   return {
     issuer: config.oauthIssuer,
-    authorization_endpoint: `${config.oauthIssuer}/authorize`,
-    token_endpoint: `${config.oauthIssuer}/token`,
-    registration_endpoint: `${config.oauthIssuer}/register`,
+    authorization_endpoint: `${config.oauthIssuer}/oauth/authorize`,
+    token_endpoint: `${config.oauthIssuer}/oauth/token`,
+    registration_endpoint: `${config.oauthIssuer}/oauth/register`,
     response_types_supported: ["code"],
-    grant_types_supported: ["authorization_code", "refresh_token"],
+    grant_types_supported: ["authorization_code"],
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     scopes_supported: ["mcp"],
@@ -63,7 +62,7 @@ export function registerClient(db, body) {
     redirect_uris: [...new Set(redirectUris)],
     token_endpoint_auth_method: "none",
     client_id_issued_at: nowSeconds(),
-    grant_types: ["authorization_code", "refresh_token"],
+    grant_types: ["authorization_code"],
     response_types: ["code"],
   };
 }
@@ -103,21 +102,17 @@ export function approveAuthorization(db, config, params, password) {
   return redirect.toString();
 }
 
-function issueTokenPair(db, clientId, resource) {
+function issueAccessToken(db, clientId, resource) {
   const accessToken = randomToken();
-  const refreshToken = randomToken();
   const now = nowSeconds();
-  const insert = db.prepare(`
+  db.prepare(`
     INSERT INTO oauth_tokens (token_hash, token_type, client_id, member_id, resource, expires_at)
     VALUES (?, ?, ?, 2, ?, ?)
-  `);
-  insert.run(tokenHash(accessToken), "access", clientId, resource, now + ACCESS_TTL_SECONDS);
-  insert.run(tokenHash(refreshToken), "refresh", clientId, resource, now + REFRESH_TTL_SECONDS);
+  `).run(tokenHash(accessToken), "access", clientId, resource, now + ACCESS_TTL_SECONDS);
   return {
     access_token: accessToken,
     token_type: "Bearer",
     expires_in: ACCESS_TTL_SECONDS,
-    refresh_token: refreshToken,
     scope: "mcp",
   };
 }
@@ -127,28 +122,17 @@ export function exchangeAuthorizationCode(db, config, body) {
     SELECT * FROM oauth_authorization_codes WHERE code_hash = ?
   `).get(tokenHash(body.code));
   if (!row || row.used_at || row.expires_at <= nowSeconds()) throw new Error("Invalid or expired authorization code");
-  if (!secureEqual(row.client_id, body.client_id) || !secureEqual(row.redirect_uri, body.redirect_uri)) {
+  if (body.client_id && !secureEqual(row.client_id, body.client_id)) {
+    throw new Error("Authorization code client binding mismatch");
+  }
+  if (body.redirect_uri && !secureEqual(row.redirect_uri, body.redirect_uri)) {
     throw new Error("Authorization code binding mismatch");
   }
   const verifierHash = createHash("sha256").update(String(body.code_verifier || "")).digest("base64url");
   if (!secureEqual(verifierHash, row.code_challenge)) throw new Error("PKCE verification failed");
   if (body.resource && !secureEqual(body.resource, row.resource)) throw new Error("Resource mismatch");
   db.prepare("UPDATE oauth_authorization_codes SET used_at = CURRENT_TIMESTAMP WHERE code_hash = ?").run(tokenHash(body.code));
-  return issueTokenPair(db, row.client_id, row.resource);
-}
-
-export function refreshAccessToken(db, config, body) {
-  const hash = tokenHash(body.refresh_token);
-  const row = db.prepare(`
-    SELECT * FROM oauth_tokens
-    WHERE token_hash = ? AND token_type = 'refresh' AND revoked_at IS NULL
-  `).get(hash);
-  if (!row || row.expires_at <= nowSeconds() || !secureEqual(row.client_id, body.client_id)) {
-    throw new Error("Invalid refresh token");
-  }
-  if (body.resource && !secureEqual(body.resource, row.resource)) throw new Error("Resource mismatch");
-  db.prepare("UPDATE oauth_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ?").run(hash);
-  return issueTokenPair(db, row.client_id, row.resource);
+  return issueAccessToken(db, row.client_id, row.resource);
 }
 
 export function validateOAuthAccessToken(db, config, token) {

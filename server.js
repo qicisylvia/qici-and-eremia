@@ -67,7 +67,6 @@ import {
   approveAuthorization,
   exchangeAuthorizationCode,
   oauthMetadata,
-  refreshAccessToken,
   registerClient,
   resourceMetadata,
   validateAuthorizationRequest,
@@ -95,6 +94,7 @@ function attachOAuthDiagnostics(req, res, url) {
   const diagnosticPath = url.pathname;
   const shouldLog = diagnosticPath === "/mcp"
     || ["/register", "/authorize", "/token"].includes(diagnosticPath)
+    || diagnosticPath.startsWith("/oauth/")
     || diagnosticPath.startsWith("/.well-known/oauth-")
     || diagnosticPath.startsWith("/.well-known/openid-");
   if (!shouldLog) return;
@@ -767,7 +767,7 @@ export function createServer(config) {
       return sendJson(res, 200, resourceMetadata(config));
     }
 
-    if (req.method === "POST" && url.pathname === "/register") {
+    if (req.method === "POST" && ["/register", "/oauth/register"].includes(url.pathname)) {
       try {
         return sendJson(res, 201, registerClient(db, await readJson(req)), {
           "cache-control": "no-store",
@@ -777,7 +777,7 @@ export function createServer(config) {
       }
     }
 
-    if (req.method === "GET" && url.pathname === "/authorize") {
+    if (req.method === "GET" && ["/authorize", "/oauth/authorize"].includes(url.pathname)) {
       try {
         const request = validateAuthorizationRequest(db, config, url.searchParams);
         return sendHtml(res, 200, authorizationPage({ ...request, params: url.searchParams }));
@@ -789,7 +789,7 @@ export function createServer(config) {
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/authorize") {
+    if (req.method === "POST" && ["/authorize", "/oauth/authorize"].includes(url.pathname)) {
       const form = await readForm(req);
       const password = form.get("password");
       form.delete("password");
@@ -802,7 +802,7 @@ export function createServer(config) {
       try {
         const redirect = approveAuthorization(db, config, form, password);
         authFailures.delete(authFailureKey(req));
-        res.writeHead(303, {
+        res.writeHead(302, {
           location: redirect,
           "cache-control": "no-store",
           "content-length": "0",
@@ -818,15 +818,14 @@ export function createServer(config) {
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/token") {
+    if (req.method === "POST" && ["/token", "/oauth/token"].includes(url.pathname)) {
       try {
-        const form = await readForm(req);
-        const body = Object.fromEntries(form);
-        const token = body.grant_type === "authorization_code"
-          ? exchangeAuthorizationCode(db, config, body)
-          : body.grant_type === "refresh_token"
-            ? refreshAccessToken(db, config, body)
-            : (() => { throw new Error("Unsupported grant_type"); })();
+        const contentType = String(req.headers["content-type"] || "");
+        const body = contentType.includes("application/json")
+          ? await readJson(req)
+          : Object.fromEntries(await readForm(req));
+        if (body.grant_type !== "authorization_code") throw new Error("Unsupported grant_type");
+        const token = exchangeAuthorizationCode(db, config, body);
         return sendJson(res, 200, token, {
           "cache-control": "no-store",
           pragma: "no-cache",

@@ -2,8 +2,8 @@
 
 Private shared home for exactly two residents: 栖瓷 and Eremia.
 
-Version `1.2.1` trims Eremia's MCP keyring to 26 focused tools, keeps
-high-volume views compact.
+Version `1.2.2` keeps Eremia's 26 focused MCP tools and aligns the public
+Claude.ai OAuth flow with the working Ombre Brain connector.
 
 ## Non-empty Tool Arguments
 
@@ -149,7 +149,7 @@ nest_restore_piggy_transaction
 - Both Claude clients use `https://YOUR_DOMAIN/mcp`.
 - Third-party API client sends `Authorization: Bearer MCP_STATIC_TOKEN`.
 - Claude.ai discovers this service's OAuth server, opens the Human approval
-  page, and then uses short-lived OAuth Bearer tokens.
+  page, and then uses a long-lived OAuth Bearer token.
 - Both login methods always resolve to the fixed `claude` resident.
 - The stable internal resident is `claude`; its display nickname is `Eremia`.
 
@@ -234,6 +234,7 @@ Expected result:
 
 ```json
 {"resident":"claude","nickname":"Eremia","authMethod":"oauth"}
+```
 
 ## Product Decisions
 
@@ -241,14 +242,15 @@ The settled first-version decisions are recorded in `PRODUCT_SPEC.md`.
 Markdown is the shared body format for both residents. The five preset tags
 are seeded by migration `003_home_identity_and_calendar.sql`, and piggy-bank
 categories are seeded by migration `006_piggy_bank_categories.sql`.
-```
 
 ## OAuth Security
 
 - Authorization Code with PKCE S256 is mandatory.
 - Authorization codes are single-use and expire after five minutes.
-- Access tokens expire after one hour.
-- Refresh tokens rotate on every use and expire after 30 days.
+- Claude.ai uses the Ombre-compatible `/oauth/register`,
+  `/oauth/authorize`, and `/oauth/token` endpoints.
+- Access tokens use Ombre Brain's 100-year lifetime so a working connector
+  survives restarts without refresh-token rotation.
 - OAuth tokens are stored only as SHA-256 hashes.
 - Human password attempts are limited to five failures per 15 minutes.
 - OAuth tokens are bound to the exact `/mcp` resource.

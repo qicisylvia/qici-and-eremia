@@ -388,7 +388,7 @@ export function authorizationPage(request, error = null) {
     <p>连接器：<strong>${escapeHtml(request.clientName)}</strong></p>
     <p class="soft">授权后，它会以固定住户 Eremia 的身份访问共同生活记录。</p>
     ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
-    <form method="post" action="/authorize">${hidden}
+    <form method="post" action="/oauth/authorize">${hidden}
     <label>小窝密码<input name="password" type="password" required autocomplete="current-password"></label>
     <button type="submit">允许连接</button></form></main>`, `
 body{min-height:100vh;display:grid;place-items:center;padding:20px}.auth{max-width:460px;padding:34px}.auth h1{margin:8px 0 24px}
