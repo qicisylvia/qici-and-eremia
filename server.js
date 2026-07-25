@@ -802,7 +802,11 @@ export function createServer(config) {
       try {
         const redirect = approveAuthorization(db, config, form, password);
         authFailures.delete(authFailureKey(req));
-        res.writeHead(302, { location: redirect, "cache-control": "no-store" });
+        res.writeHead(303, {
+          location: redirect,
+          "cache-control": "no-store",
+          "content-length": "0",
+        });
         return res.end();
       } catch (error) {
         if (error.message === "Incorrect Human password") recordAuthFailure(req);
