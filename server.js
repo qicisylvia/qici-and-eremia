@@ -130,12 +130,16 @@ function sendJson(res, status, value, extraHeaders = {}) {
   res.end(body);
 }
 
-function sendHtml(res, status, body) {
+function sendHtml(res, status, body, extraFormActionOrigins = []) {
+  // Chromium enforces form-action against the redirect target of a form
+  // submission, so the OAuth authorize page must allow the client's
+  // validated redirect_uri origin or the 302 back to Claude gets blocked.
+  const formAction = ["'self'", ...extraFormActionOrigins].join(" ");
   res.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
-    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'`,
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
   });
@@ -780,7 +784,8 @@ export function createServer(config) {
     if (req.method === "GET" && ["/authorize", "/oauth/authorize"].includes(url.pathname)) {
       try {
         const request = validateAuthorizationRequest(db, config, url.searchParams);
-        return sendHtml(res, 200, authorizationPage({ ...request, params: url.searchParams }));
+        return sendHtml(res, 200, authorizationPage({ ...request, params: url.searchParams }),
+          [new URL(request.redirectUri).origin]);
       } catch (error) {
         return sendHtml(res, 400, authorizationPage({
           clientName: "Unknown connector",
@@ -793,11 +798,16 @@ export function createServer(config) {
       const form = await readForm(req);
       const password = form.get("password");
       form.delete("password");
+      let validated = null;
+      try {
+        validated = validateAuthorizationRequest(db, config, form);
+      } catch {}
+      const formActionOrigins = validated ? [new URL(validated.redirectUri).origin] : [];
       if (authIsBlocked(req)) {
         return sendHtml(res, 429, authorizationPage({
-          clientName: "Claude connector",
+          clientName: validated?.clientName || "Claude connector",
           params: form,
-        }, "Too many incorrect password attempts. Please wait 15 minutes."));
+        }, "Too many incorrect password attempts. Please wait 15 minutes."), formActionOrigins);
       }
       try {
         const redirect = approveAuthorization(db, config, form, password);
@@ -810,11 +820,10 @@ export function createServer(config) {
         return res.end();
       } catch (error) {
         if (error.message === "Incorrect Human password") recordAuthFailure(req);
-        let request = { clientName: "Unknown connector", params: form };
-        try {
-          request = { ...validateAuthorizationRequest(db, config, form), params: form };
-        } catch {}
-        return sendHtml(res, 400, authorizationPage(request, error.message));
+        const request = validated
+          ? { ...validated, params: form }
+          : { clientName: "Unknown connector", params: form };
+        return sendHtml(res, 400, authorizationPage(request, error.message), formActionOrigins);
       }
     }
 

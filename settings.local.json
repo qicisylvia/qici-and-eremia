@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node --check server.js)",
+      "Bash(node --check oauth.js)",
+      "PowerShell(node --check server.js; node --check oauth.js; echo \"check done, exit=$LASTEXITCODE\")"
+    ]
+  }
+}
